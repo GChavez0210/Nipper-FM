@@ -72,6 +72,9 @@ object SessionKeys {
     const val CMD_TIMESHIFT_SEEK_FORWARD = "app.openradio.TIMESHIFT_SEEK_FORWARD"
     const val CMD_TIMESHIFT_SEEK_FRACTION = "app.openradio.TIMESHIFT_SEEK_FRACTION"
     const val CMD_TIMESHIFT_GO_LIVE = "app.openradio.TIMESHIFT_GO_LIVE"
+    const val CMD_DISCONNECT_CAST = "app.openradio.DISCONNECT_CAST"
+    const val CMD_PLAY_ON_PHONE = "app.openradio.PLAY_ON_PHONE"
+    const val CMD_CLEAR_CAST_ERROR = "app.openradio.CLEAR_CAST_ERROR"
     const val ARG_TRIM_DB = "trim_db"
     const val ARG_MINUTES = "minutes"
     const val ARG_FEED_URL = "feed_url"
@@ -101,6 +104,13 @@ object SessionKeys {
     const val EXTRA_TIMESHIFT_BUFFERED_MS = "timeshift_buffered_ms"
     const val EXTRA_TIMESHIFT_BEHIND_MS = "timeshift_behind_ms"
     const val EXTRA_TIMESHIFT_CAPACITY_MS = "timeshift_capacity_ms"
+    const val EXTRA_CAST_SUPPORTED = "cast_supported"
+    const val EXTRA_CAST_REMOTE = "cast_remote"
+    const val EXTRA_CAST_DEVICE_NAME = "cast_device_name"
+    const val EXTRA_CAST_ERROR_TITLE = "cast_error_title"
+    const val EXTRA_CAST_ERROR_MESSAGE = "cast_error_message"
+    const val EXTRA_CAST_ERROR_CAN_PLAY_LOCAL = "cast_error_can_play_local"
+    const val EXTRA_CAST_ERROR_CAN_TRY_ALT = "cast_error_can_try_alt"
 }
 
 private const val X_URL = "x_stream_url"

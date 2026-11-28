@@ -126,7 +126,82 @@ class RadioService : MediaLibraryService() {
 
     private val timeShiftProcessor = LiveTimeShiftAudioProcessor()
     private lateinit var player: ExoPlayer
-    /** What the session exposes: [player] with artist, song, and cover art split out of stream metadata. */
+    private lateinit var castAdapter: CastPlaybackAdapter
+    private var castDeviceName: String? = null
+    private var isCastingRemote: Boolean = false
+    private var castError: app.openradio.domain.CastErrorDetail? = null
+
+    private val activePlayer: Player
+        get() = if (::castAdapter.isInitialized) castAdapter.player else player
+
+    private val castCallbacks = object : CastHostCallbacks {
+        override fun onCastSessionChanged(isRemote: Boolean, deviceName: String?) {
+            isCastingRemote = isRemote
+            castDeviceName = deviceName
+            if (isRemote) {
+                cancelHeadsetResume()
+                timeShiftProcessor.resetBuffer()
+                castError = null
+            }
+            updateTimeShiftMode()
+            publishExtras()
+            updateWidget()
+            logEvent(
+                "Cast session",
+                if (isRemote) "Connected to ${deviceName ?: "Cast device"}" else "Returned to phone audio",
+            )
+        }
+
+        override fun onPodcastHandbackFromCast(
+            episode: PodcastEpisodePlayback,
+            positionMs: Long,
+            durationMs: Long,
+        ) {
+            lastPodcastPositionMs = positionMs
+            lastPodcastDurationMs = durationMs
+            persistCurrentPodcastProgress(episode, positionMs, durationMs, completed = null)
+        }
+
+        override fun onCastMediaError(
+            deviceName: String?,
+            mediaItem: MediaItem?,
+            detailedErrorCode: Int?,
+            reason: String?,
+            restoredToPhone: Boolean,
+        ) {
+            val station = mediaItem?.toStation()
+            val isPodcast = MediaIds.isPodcast(mediaItem?.mediaId)
+            val streamUrl = mediaItem?.localConfiguration?.uri?.toString()
+            val detail = app.openradio.domain.CastFailureClassifier.describe(
+                deviceName = deviceName,
+                streamUrl = streamUrl,
+                isHls = station?.isHls == true,
+                codec = station?.codec,
+                isPodcast = isPodcast,
+                detailedErrorCode = detailedErrorCode,
+                reason = reason,
+                restoredToPhone = restoredToPhone,
+            )
+            castError = detail
+            logEvent(
+                "Cast error",
+                "device=${deviceName ?: "unknown"} code=$detailedErrorCode reason=$reason restored=$restoredToPhone · ${detail.title}",
+                station = station,
+                url = streamUrl,
+            )
+            publishExtras()
+            updateWidget()
+        }
+
+        override fun onCastPlaybackHealthy() {
+            if (castError != null) {
+                castError = null
+                publishExtras()
+            }
+        }
+    }
+
+    /** What the session exposes: active player with artist, song, and cover art split out of stream metadata. */
     private lateinit var sessionPlayer: TrackInfoPlayer
     private var session: MediaLibrarySession? = null
     private val artworkClient get() = container.artworkClient
@@ -320,7 +395,7 @@ class RadioService : MediaLibraryService() {
                 cancelHeadsetResume()
                 fadeVolume = 1f
                 applyVolume()
-                player.pause()
+                activePlayer.pause()
             },
             onChanged = {
                 publishExtras()
@@ -332,8 +407,15 @@ class RadioService : MediaLibraryService() {
             },
         )
 
-        player.addListener(PlayerEvents())
-        sessionPlayer = TrackInfoPlayer(player)
+        castAdapter = CastPlatform.createAdapter(this, player, castCallbacks)
+        castAdapter.player.addListener(PlayerEvents())
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                audioFx.bindSession(audioSessionId)
+                publishExtras()
+            }
+        })
+        sessionPlayer = TrackInfoPlayer(castAdapter.player)
 
         val activityIntent = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -470,7 +552,7 @@ class RadioService : MediaLibraryService() {
             while (true) {
                 delay(USAGE_FLUSH_MS)
                 flushUsage()
-                if (player.isPlaying) publishExtras()
+                if (activePlayer.isPlaying) publishExtras()
             }
         }
 
@@ -478,7 +560,7 @@ class RadioService : MediaLibraryService() {
         scope.launch {
             while (true) {
                 delay(1_000L)
-                if (player.isPlaying && currentPodcast == null && timeShiftProcessor.snapshot().active) {
+                if (activePlayer.isPlaying && !isCastingRemote && currentPodcast == null && timeShiftProcessor.snapshot().active) {
                     publishExtras()
                 }
             }
@@ -489,7 +571,7 @@ class RadioService : MediaLibraryService() {
 
     /** Swiping the app away keeps audio running; only an idle service shuts down. */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+        if (!activePlayer.playWhenReady || activePlayer.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
@@ -497,14 +579,15 @@ class RadioService : MediaLibraryService() {
         val io = CoroutineScope(Dispatchers.IO)
         flushUsage(io)
         currentPodcast?.let { ep ->
-            val pos = player.currentPosition.coerceAtLeast(lastPodcastPositionMs)
-            val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: lastPodcastDurationMs
+            val pos = activePlayer.currentPosition.coerceAtLeast(lastPodcastPositionMs)
+            val dur = activePlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: lastPodcastDurationMs
             persistCurrentPodcastProgress(ep, pos, dur, completed = null, target = io)
         }
         networkCallback?.let { getSystemService<ConnectivityManager>()?.unregisterNetworkCallback(it) }
         getSystemService<AudioManager>()?.unregisterAudioDeviceCallback(audioDeviceCallback)
         carConnection.removeObserver(carObserver)
         audioFx.release()
+        castAdapter.release()
         scope.cancel()
         session?.release()
         session = null
@@ -578,7 +661,7 @@ class RadioService : MediaLibraryService() {
 
     private fun onRecoveryStateChanged(recovery: app.openradio.domain.RecoveryState) {
         if (recovery.phase == RecoveryPhase.Failed) {
-            val station = player.currentMediaItem?.toStation()
+            val station = activePlayer.currentMediaItem?.toStation()
             val kind = reconnect.lastKind ?: FailureKind.Other
             val online = isDeviceOnline()
             if (station != null && PlaybackErrorClassifier.shouldFlagStationFailed(kind, online)) {
@@ -598,10 +681,6 @@ class RadioService : MediaLibraryService() {
     // ---- playback events --------------------------------------------------------------------
 
     private inner class PlayerEvents : Player.Listener {
-        override fun onAudioSessionIdChanged(audioSessionId: Int) {
-            audioFx.bindSession(audioSessionId)
-            publishExtras()
-        }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val id = mediaItem?.mediaId
@@ -651,7 +730,7 @@ class RadioService : MediaLibraryService() {
                 if (art != null && !ArtworkContentProvider.isDefaultLogoUri(art.toString())) {
                     podcastArtworkJob = scope.launch {
                         Futures.nonCancellationPropagating(bitmapLoader.loadBitmap(art)).await()
-                        if (player.currentMediaItem?.mediaId == mediaItem.mediaId) {
+                        if (activePlayer.currentMediaItem?.mediaId == mediaItem.mediaId) {
                             sessionPlayer.updatePodcastArtwork(mediaItem.mediaId to art)
                         }
                     }
@@ -663,8 +742,8 @@ class RadioService : MediaLibraryService() {
                 return
             }
 
-            if (player.playbackParameters.speed != 1f) {
-                player.setPlaybackSpeed(1f)
+            if (activePlayer.playbackParameters.speed != 1f) {
+                activePlayer.setPlaybackSpeed(1f)
             }
             val stationId = id?.let(MediaIds::stationId)
             stationSettingsJob = stationId?.let {
@@ -689,13 +768,13 @@ class RadioService : MediaLibraryService() {
             if (playbackState == Player.STATE_READY) {
                 updateTimeShiftMode()
                 currentPodcast?.let {
-                    lastPodcastPositionMs = player.currentPosition.coerceAtLeast(0L)
-                    val dur = player.duration
+                    lastPodcastPositionMs = activePlayer.currentPosition.coerceAtLeast(0L)
+                    val dur = activePlayer.duration
                     if (dur != C.TIME_UNSET && dur > 0L) lastPodcastDurationMs = dur
                 }
             } else if (playbackState == Player.STATE_ENDED) {
                 currentPodcast?.let { ep ->
-                    val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: lastPodcastDurationMs.coerceAtLeast(ep.durationMs)
+                    val dur = activePlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: lastPodcastDurationMs.coerceAtLeast(ep.durationMs)
                     lastPodcastPositionMs = dur
                     lastPodcastDurationMs = dur
                     persistCurrentPodcastProgress(ep, dur, dur, completed = true)
@@ -713,7 +792,7 @@ class RadioService : MediaLibraryService() {
             val ep = currentPodcast ?: return
             if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
                 lastPodcastPositionMs = newPosition.positionMs.coerceAtLeast(0L)
-                val dur = player.duration
+                val dur = activePlayer.duration
                 if (dur != C.TIME_UNSET && dur > 0L) lastPodcastDurationMs = dur
                 persistCurrentPodcastProgress(ep, lastPodcastPositionMs, lastPodcastDurationMs, completed = false)
             }
@@ -725,8 +804,8 @@ class RadioService : MediaLibraryService() {
                 if (!isPlaying) {
                     podcastProgressJob?.cancel()
                     podcastProgressJob = null
-                    lastPodcastPositionMs = player.currentPosition.coerceAtLeast(0L)
-                    val dur = player.duration
+                    lastPodcastPositionMs = activePlayer.currentPosition.coerceAtLeast(0L)
+                    val dur = activePlayer.duration
                     if (dur != C.TIME_UNSET && dur > 0L) lastPodcastDurationMs = dur
                     persistCurrentPodcastProgress(podcast, lastPodcastPositionMs, lastPodcastDurationMs, completed = null)
                     flushUsage()
@@ -743,8 +822,8 @@ class RadioService : MediaLibraryService() {
                 podcastProgressJob?.cancel()
                 podcastProgressJob = scope.launch {
                     while (true) {
-                        val pos = player.currentPosition.coerceAtLeast(0L)
-                        val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: lastPodcastDurationMs
+                        val pos = activePlayer.currentPosition.coerceAtLeast(0L)
+                        val dur = activePlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: lastPodcastDurationMs
                         lastPodcastPositionMs = pos
                         lastPodcastDurationMs = dur
                         persistCurrentPodcastProgress(podcast, pos, dur, completed = null)
@@ -761,7 +840,7 @@ class RadioService : MediaLibraryService() {
             }
             if (enforceWifiOnly()) return
             wifiOnlyBlocked = false
-            if (wakeStationId != null && wakeStationId == player.currentMediaItem?.mediaId && wakeRamp == null) {
+            if (wakeStationId != null && wakeStationId == activePlayer.currentMediaItem?.mediaId && wakeRamp == null) {
                 wakeRamp = scope.launch {
                     for (step in 1..40) {
                         delay(750)
@@ -776,7 +855,7 @@ class RadioService : MediaLibraryService() {
                 audioFx.bindSession(player.audioSessionId)
             }
             updateTimeShiftMode()
-            val item = player.currentMediaItem ?: return
+            val item = activePlayer.currentMediaItem ?: return
             val station = item.toStation() ?: return
             updateWidget()
             if (recordedStationId == item.mediaId) return
@@ -994,16 +1073,16 @@ class RadioService : MediaLibraryService() {
     }
 
     private fun currentTrack(): app.openradio.domain.TrackInfo? {
-        val item = player.currentMediaItem ?: return null
+        val item = activePlayer.currentMediaItem ?: return null
         val station = item.toStation() ?: return null
         val packet = latestTrackPacket?.takeIf { it.mediaId == item.mediaId }
-        val titleField = if (packet != null) packet.title else player.mediaMetadata.title?.toString()
-        val artistField = if (packet != null) packet.artist else player.mediaMetadata.artist?.toString()
+        val titleField = if (packet != null) packet.title else activePlayer.mediaMetadata.title?.toString()
+        val artistField = if (packet != null) packet.artist else activePlayer.mediaMetadata.artist?.toString()
         return TrackInfoParser.parse(titleField, artistField, station.name)
     }
 
     private fun onTrackMetadataUpdated() {
-        val item = player.currentMediaItem ?: return
+        val item = activePlayer.currentMediaItem ?: return
         val station = item.toStation() ?: return
         val track = currentTrack()
         if (track != null) {
@@ -1019,10 +1098,10 @@ class RadioService : MediaLibraryService() {
      * a `StreamUrl` image sent by the station, else (when enabled) an iTunes Search API match.
      */
     private fun enrichTrack() {
-        val item = player.currentMediaItem
+        val item = activePlayer.currentMediaItem
         val mediaId = item?.mediaId
         val station = item?.toStation()
-        val meta = player.mediaMetadata
+        val meta = activePlayer.mediaMetadata
         val rawTitle = meta.title?.toString()?.trim().orEmpty()
         val rawArtist = meta.artist?.toString()?.trim().orEmpty()
         if (station == null) {
@@ -1080,9 +1159,9 @@ class RadioService : MediaLibraryService() {
             // Confirm persisted preference on cold start before making any network request.
             if (!prefsRepo.playbackPrefs.first().trackArtwork) return@launch
             val url = artworkClient.artworkFor(track) ?: return@launch
-            val nowMeta = player.mediaMetadata
+            val nowMeta = activePlayer.mediaMetadata
             if (!playbackPrefs.trackArtwork ||
-                player.currentMediaItem?.mediaId != mediaId ||
+                activePlayer.currentMediaItem?.mediaId != mediaId ||
                 nowMeta.title?.toString()?.trim().orEmpty() != rawTitle ||
                 nowMeta.artist?.toString()?.trim().orEmpty() != rawArtist ||
                 currentTrack() != track
@@ -1124,28 +1203,28 @@ class RadioService : MediaLibraryService() {
 
     /** After a long pause the buffered audio is stale; rejoin the live edge. */
     private fun jumpToLive() {
-        if (player.isCurrentMediaItemSeekable) {
-            player.seekToDefaultPosition()
+        if (activePlayer.isCurrentMediaItemSeekable) {
+            activePlayer.seekToDefaultPosition()
         } else {
-            player.stop()
-            player.prepare()
+            activePlayer.stop()
+            activePlayer.prepare()
         }
     }
 
     private fun retryPlayback(stationId: String, newUrl: String?) {
-        val item = player.currentMediaItem ?: return
+        val item = activePlayer.currentMediaItem ?: return
         if (item.mediaId != stationId || MediaIds.stationId(item.mediaId) == null) return
-        if (!player.playWhenReady) return
+        if (!activePlayer.playWhenReady) return
         if (newUrl != null) {
             val builder = item.buildUpon().setUri(newUrl)
             if (newUrl.contains(".m3u8", ignoreCase = true)) {
                 builder.setMimeType(MimeTypes.APPLICATION_M3U8)
             }
-            player.replaceMediaItem(player.currentMediaItemIndex, builder.build())
+            activePlayer.replaceMediaItem(activePlayer.currentMediaItemIndex, builder.build())
             MediaIds.stationId(item.mediaId)?.let { scope.launch { repo.rememberStreamUrl(it, newUrl) } }
         }
-        player.seekToDefaultPosition()
-        player.prepare()
+        activePlayer.seekToDefaultPosition()
+        activePlayer.prepare()
     }
 
     private fun publishExtras() {
@@ -1174,6 +1253,16 @@ class RadioService : MediaLibraryService() {
             putLong(SessionKeys.EXTRA_TIMESHIFT_BUFFERED_MS, ts.bufferedMs)
             putLong(SessionKeys.EXTRA_TIMESHIFT_BEHIND_MS, ts.behindLiveMs)
             putLong(SessionKeys.EXTRA_TIMESHIFT_CAPACITY_MS, ts.capacityMs)
+            putBoolean(SessionKeys.EXTRA_CAST_SUPPORTED, castAdapter.isCastSupported)
+            putBoolean(SessionKeys.EXTRA_CAST_REMOTE, isCastingRemote)
+            putString(SessionKeys.EXTRA_CAST_DEVICE_NAME, castDeviceName)
+            val cErr = castError
+            if (cErr != null) {
+                putString(SessionKeys.EXTRA_CAST_ERROR_TITLE, cErr.title)
+                putString(SessionKeys.EXTRA_CAST_ERROR_MESSAGE, cErr.message)
+                putBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_PLAY_LOCAL, cErr.canPlayOnPhone)
+                putBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_TRY_ALT, cErr.canTryAlternateFeed)
+            }
         }
         s.setSessionExtras(extras)
     }
@@ -1225,8 +1314,8 @@ class RadioService : MediaLibraryService() {
     private fun updateMediaButtons() {
         val s = session ?: return
         val buttons = mutableListOf<CommandButton>()
-        val isPodcast = MediaIds.isPodcast(player.currentMediaItem?.mediaId)
-        val station = if (isPodcast) null else player.currentMediaItem?.toStation()
+        val isPodcast = MediaIds.isPodcast(activePlayer.currentMediaItem?.mediaId)
+        val station = if (isPodcast) null else activePlayer.currentMediaItem?.toStation()
         if (station != null) {
             val fav = station.id in favoriteIds
             buttons += CommandButton.Builder(if (fav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
@@ -1262,22 +1351,22 @@ class RadioService : MediaLibraryService() {
     private fun logEvent(
         event: String,
         detail: String?,
-        station: Station? = player.currentMediaItem?.toStation(),
-        url: String? = player.currentMediaItem?.localConfiguration?.uri?.toString(),
+        station: Station? = activePlayer.currentMediaItem?.toStation(),
+        url: String? = activePlayer.currentMediaItem?.localConfiguration?.uri?.toString(),
     ) {
         val entry = ErrorLogEntry(System.currentTimeMillis(), event, station?.name, station?.id, detail, url)
         scope.launch { runCatching { container.errorLog.record(entry) } }
     }
 
     private fun updateWidget() {
-        val item = player.currentMediaItem
+        val item = activePlayer.currentMediaItem
         val station = item?.toStation()
         val status = PlaybackStatusRules.derive(
             hasItem = item != null,
-            playWhenReady = player.playWhenReady,
-            isReady = player.playbackState == Player.STATE_READY,
-            isBuffering = player.playbackState == Player.STATE_BUFFERING,
-            hasError = player.playerError != null || wifiOnlyBlocked,
+            playWhenReady = activePlayer.playWhenReady,
+            isReady = activePlayer.playbackState == Player.STATE_READY,
+            isBuffering = activePlayer.playbackState == Player.STATE_BUFFERING,
+            hasError = activePlayer.playerError != null || wifiOnlyBlocked,
             recovery = reconnect.state.phase,
         )
         val track = currentTrack()?.display
@@ -1362,6 +1451,9 @@ class RadioService : MediaLibraryService() {
                 .add(SessionCommand(SessionKeys.CMD_TIMESHIFT_SEEK_FORWARD, Bundle.EMPTY))
                 .add(SessionCommand(SessionKeys.CMD_TIMESHIFT_SEEK_FRACTION, Bundle.EMPTY))
                 .add(SessionCommand(SessionKeys.CMD_TIMESHIFT_GO_LIVE, Bundle.EMPTY))
+                .add(SessionCommand(SessionKeys.CMD_DISCONNECT_CAST, Bundle.EMPTY))
+                .add(SessionCommand(SessionKeys.CMD_PLAY_ON_PHONE, Bundle.EMPTY))
+                .add(SessionCommand(SessionKeys.CMD_CLEAR_CAST_ERROR, Bundle.EMPTY))
                 .build()
             val available = commands.buildUpon().apply {
                 if (controller.uid == applicationInfo.uid) {
@@ -1397,7 +1489,7 @@ class RadioService : MediaLibraryService() {
                         val routine = ListeningRoutines(this@RadioService).list().firstOrNull { it.id == id }
                             ?: return@future SessionResult(SessionError.ERROR_BAD_VALUE)
                         val station = preferKnownGoodUrl(repo.localStation(routine.station.id) ?: routine.station)
-                        if (player.playWhenReady || carConnection.value != CarConnection.CONNECTION_TYPE_NOT_CONNECTED ||
+                        if (activePlayer.playWhenReady || carConnection.value != CarConnection.CONNECTION_TYPE_NOT_CONNECTED ||
                             this@RadioService.session?.connectedControllers.orEmpty().any { it.packageName == "com.google.android.projection.gearhead" }
                         ) return@future SessionResult(SessionError.ERROR_INVALID_STATE)
                         clearWakeRamp()
@@ -1406,9 +1498,9 @@ class RadioService : MediaLibraryService() {
                             wakeVolume = 0.05f
                             applyVolume()
                         }
-                        player.setMediaItem(station.toMediaItem(playable = true))
-                        player.prepare()
-                        player.play()
+                        activePlayer.setMediaItem(station.toMediaItem(playable = true))
+                        activePlayer.prepare()
+                        activePlayer.play()
                         SessionResult(SessionResult.RESULT_SUCCESS)
                     }
                 }
@@ -1423,7 +1515,7 @@ class RadioService : MediaLibraryService() {
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 SessionKeys.CMD_TOGGLE_FAVORITE -> {
-                    val station = player.currentMediaItem?.toStation()
+                    val station = activePlayer.currentMediaItem?.toStation()
                         ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
                     // Flip the heart immediately; the favorites flow confirms it shortly after.
                     favoriteIds = if (station.id in favoriteIds) favoriteIds - station.id else favoriteIds + station.id
@@ -1443,7 +1535,7 @@ class RadioService : MediaLibraryService() {
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 SessionKeys.CMD_SET_VOLUME_TRIM -> {
-                    val station = player.currentMediaItem?.toStation()
+                    val station = activePlayer.currentMediaItem?.toStation()
                         ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
                     setTrim(args.getInt(SessionKeys.ARG_TRIM_DB, 0), persist = station)
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -1452,41 +1544,57 @@ class RadioService : MediaLibraryService() {
                     mobileDataOverrideOnce = true
                     wifiOnlyBlocked = false
                     publishExtras()
-                    if (player.currentMediaItem != null) {
-                        player.prepare()
-                        player.play()
+                    if (activePlayer.currentMediaItem != null) {
+                        activePlayer.prepare()
+                        activePlayer.play()
                     }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                SessionKeys.CMD_DISCONNECT_CAST -> {
+                    castAdapter.endCastSession(stopCasting = true)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                SessionKeys.CMD_PLAY_ON_PHONE -> {
+                    castError = null
+                    castAdapter.endCastSession(stopCasting = true)
+                    publishExtras()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                SessionKeys.CMD_CLEAR_CAST_ERROR -> {
+                    castError = null
+                    publishExtras()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 SessionKeys.CMD_SELECT_FEED -> {
                     val url = args.getString(SessionKeys.ARG_FEED_URL)
-                    val item = player.currentMediaItem
+                    val item = activePlayer.currentMediaItem
                     val station = item?.toStation()
                     if (!url.isNullOrBlank() && item != null && station != null) {
+                        castError = null
                         val updatedStation = station.copy(
                             streamUrl = url,
                             codec = args.getString(SessionKeys.ARG_FEED_CODEC) ?: station.codec,
                             bitrate = args.getInt(SessionKeys.ARG_FEED_BITRATE, station.bitrate),
                             isHls = args.getBoolean(SessionKeys.ARG_FEED_HLS, station.isHls),
                         )
-                        player.replaceMediaItem(
-                            player.currentMediaItemIndex,
+                        activePlayer.replaceMediaItem(
+                            activePlayer.currentMediaItemIndex,
                             updatedStation.toMediaItem(playable = true),
                         )
                         scope.launch { repo.rememberStreamUrl(station.id, url) }
-                        player.prepare()
-                        player.play()
+                        activePlayer.prepare()
+                        activePlayer.play()
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 SessionKeys.CMD_UPDATE_STATION_LOGO -> {
                     val stationId = args.getString(SessionKeys.ARG_STATION_ID)
                     val customLogo = args.getString(SessionKeys.ARG_CUSTOM_LOGO_URL)?.takeIf { it.isNotBlank() }
-                    val item = player.currentMediaItem
+                    val item = activePlayer.currentMediaItem
                     val station = item?.toStation()
                     if (station != null && station.id == stationId) {
                         val updated = station.copy(customLogoUrl = customLogo).toMediaItem(playable = true)
-                        player.replaceMediaItem(player.currentMediaItemIndex, updated)
+                        activePlayer.replaceMediaItem(activePlayer.currentMediaItemIndex, updated)
                         updateWidget()
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -1514,7 +1622,7 @@ class RadioService : MediaLibraryService() {
                     if (hadPauseDrift) {
                         timeShiftProcessor.resetBuffer()
                         jumpToLive()
-                        if (player.playWhenReady) player.play()
+                        if (activePlayer.playWhenReady) activePlayer.play()
                     }
                     publishExtras()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))

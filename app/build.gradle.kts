@@ -31,6 +31,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            isDefault = true
+        }
+        create("foss") {
+            dimension = "distribution"
+        }
+    }
+
     if (hasReleaseSigning) {
         signingConfigs.create("distribution") {
             storeFile = rootProject.file(releaseSigning.getValue("NIPPERFM_KEYSTORE")!!)
@@ -67,6 +78,8 @@ android {
         warningsAsErrors = false
         // The adaptive-icon folder needs a version qualifier for aapt even though minSdk is 26.
         disable += "ObsoleteSdkInt"
+        // RemoteViews app widgets use framework android.widget.ImageButton, not AppCompatImageView.
+        disable += "UseAppTint"
     }
 }
 
@@ -92,6 +105,9 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.session)
+    implementation(libs.media3.ui.compose)
+    implementation(libs.media3.ui.compose.material3)
+    "playImplementation"(libs.media3.cast)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
@@ -120,4 +136,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 }

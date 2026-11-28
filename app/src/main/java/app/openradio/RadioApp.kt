@@ -19,6 +19,7 @@ import app.openradio.data.remote.PodcastIndexSearchClient
 import app.openradio.data.remote.RadioBrowserClient
 import app.openradio.data.remote.RssFeedClient
 import app.openradio.data.remote.TrackArtworkClient
+import app.openradio.playback.CastPlatform
 import app.openradio.playback.PlaybackConnection
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -70,6 +71,7 @@ class RadioApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CastPlatform.initializeApp(this)
         container = AppContainer(this)
         runCatching { PodcastDirectoryRefreshWorker.scheduleDaily(this) }
     }

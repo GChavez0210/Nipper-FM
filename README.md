@@ -17,6 +17,7 @@ Nipper FM is a native Android internet radio app. It finds stations through [Rad
 - **Schedule listening.** Create, edit, or delete recurring station routines in the **Scheduled Listening** section of Settings. Wake-up routines start quietly, ramp up the volume, and use the device's alarm sound if the stream fails.
 - **Adjust sound and appearance.** Swipe through global EQ presets or assign a preset to one station. Choose spatial audio and loudness enhancement where supported, and customize the theme and accent. Tablet and landscape displays can show browsing and Now Playing side by side.
 - **Listen in the car or from the launcher.** Manage up to six ordered Android Auto presets in Favorites. In the car, presets and playlists show as station-logo tiles, and each Collection appears under **Playlists**. In Settings → **Android Auto**, choose what the steering-wheel Play button starts: the last station, the presets, all favorites, or one Collection. Next and previous then move through that list. Pin station shortcuts from Now Playing or set up to three presets independently for each resizable home-screen widget. Use the Quick Settings tile to return to the last station.
+- **Cast to speakers and displays.** Tap the Cast route button in Now Playing to stream stations and podcasts directly to Google Cast devices and speakers. Live radio streams transfer at the live edge, while podcasts preserve playback position. The receiver handles the stream directly while phone notifications, lock screen, and media controls stay synchronized. Phone-only audio features (equalizer, volume trim, live spectrum, and on-device live rewind) are automatically gated while casting.
 - **About Nipper FM.** Open the About page from Settings to see the app logo and an introduction.
 - **Back up your setup.** Export favorites, collections, car presets, custom streams, and appearance as JSON. Preview an import before merging or replacing local data.
 
@@ -37,14 +38,23 @@ Nipper FM is a native Android internet radio app. It finds stations through [Rad
 
 The project uses Kotlin, Compose Material 3, Media3, Room, DataStore, Retrofit, OkHttp, kotlinx.serialization, and Coil. It has one Android module, `:app`, with application ID `app.nipperfm`. The minimum Android version is API 26. The project targets API 36 and compiles with API 37.
 
+Nipper FM provides two build flavors under the `distribution` dimension:
+- **`play` (default):** Includes Jetpack Media3 Cast support (`androidx.media3:media3-cast`) for streaming to Google Cast devices and speakers.
+- **`foss`:** 100% free and open-source software, completely free of Google Play services dependencies and proprietary Cast binaries for F-Droid compliance.
+
 Use the Gradle wrapper with JDK 17 or newer and install Android SDK platform 37. Android Studio can generate `local.properties` with the SDK location.
 
 ```bash
-./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+# Play flavor (with Google Cast)
+./gradlew :app:testPlayDebugUnitTest :app:lintPlayDebug :app:assemblePlayDebug
+adb install -r app/build/outputs/apk/play/debug/app-play-debug.apk
+
+# FOSS flavor (100% FOSS / F-Droid candidate)
+./gradlew :app:testFossDebugUnitTest :app:lintFossDebug :app:assembleFossDebug
+adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
 ```
 
-With multiple devices attached, use `adb devices -l` and specify the serial with `adb -s SERIAL install -r app/build/outputs/apk/debug/app-debug.apk`. You can also run the `app` configuration from Android Studio.
+With multiple devices attached, use `adb devices -l` and specify the serial with `adb -s SERIAL install -r app/build/outputs/apk/play/debug/app-play-debug.apk`. You can also run the `app` configuration from Android Studio.
 
 ## Architecture
 

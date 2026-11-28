@@ -204,6 +204,10 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
         }
     }
 
+    fun disconnectCast() = playback.disconnectCast()
+    fun playOnPhone() = playback.playOnPhone()
+    fun clearCastError() = playback.clearCastError()
+
     val resumeHeadset get() = container.preferences.resumeHeadset
 
     fun setResumeHeadset(enabled: Boolean) {
