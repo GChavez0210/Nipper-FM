@@ -14,7 +14,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import app.openradio.domain.CastErrorDetail
 import app.openradio.domain.FailureKind
+import app.openradio.domain.OutputCapabilities
 import app.openradio.domain.PlaybackErrorClassifier
 import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackStatus
@@ -79,10 +81,15 @@ data class PlayerUiState(
     val wifiOnlyBlocked: Boolean = false,
     val audioSessionId: Int = 0,
     val signal: SignalInfo = SignalInfo(),
+    val castSupported: Boolean = false,
+    val isCastingRemote: Boolean = false,
+    val castDeviceName: String? = null,
+    val castError: CastErrorDetail? = null,
+    val outputCapabilities: OutputCapabilities = OutputCapabilities(),
 ) {
     val isPodcast: Boolean get() = podcastEpisode != null
     val hasActiveMedia: Boolean get() = station != null || podcastEpisode != null
-    val canTimeShiftLive: Boolean get() = !isPodcast && (seekableLive || timeShift.active)
+    val canTimeShiftLive: Boolean get() = outputCapabilities.canTimeShiftLive
 }
 
 @OptIn(UnstableApi::class)
@@ -300,6 +307,27 @@ class PlaybackConnection(private val context: Context) {
         )
     }
 
+    fun disconnectCast() = withController { c ->
+        c.sendCustomCommand(
+            SessionCommand(SessionKeys.CMD_DISCONNECT_CAST, Bundle.EMPTY),
+            Bundle.EMPTY,
+        )
+    }
+
+    fun playOnPhone() = withController { c ->
+        c.sendCustomCommand(
+            SessionCommand(SessionKeys.CMD_PLAY_ON_PHONE, Bundle.EMPTY),
+            Bundle.EMPTY,
+        )
+    }
+
+    fun clearCastError() = withController { c ->
+        c.sendCustomCommand(
+            SessionCommand(SessionKeys.CMD_CLEAR_CAST_ERROR, Bundle.EMPTY),
+            Bundle.EMPTY,
+        )
+    }
+
     fun livePosition(): LivePosition? {
         val c = controller ?: return null
         val s = _state.value
@@ -390,7 +418,27 @@ class PlaybackConnection(private val context: Context) {
         }
 
         val httpStatusCode = extras.getInt(SessionKeys.EXTRA_HTTP_STATUS_CODE, 0).takeIf { it > 0 }
-        val signal = readSignal(c, station)
+        val castSupported = extras.getBoolean(SessionKeys.EXTRA_CAST_SUPPORTED, false)
+        val isCastingRemote = extras.getBoolean(SessionKeys.EXTRA_CAST_REMOTE, false)
+        val castDeviceName = extras.getString(SessionKeys.EXTRA_CAST_DEVICE_NAME)
+        val castErrorTitle = extras.getString(SessionKeys.EXTRA_CAST_ERROR_TITLE)
+        val castError = if (castErrorTitle != null) {
+            CastErrorDetail(
+                title = castErrorTitle,
+                message = extras.getString(SessionKeys.EXTRA_CAST_ERROR_MESSAGE).orEmpty(),
+                canPlayOnPhone = extras.getBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_PLAY_LOCAL, true),
+                canTryAlternateFeed = extras.getBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_TRY_ALT, false),
+            )
+        } else {
+            null
+        }
+        val outputCapabilities = OutputCapabilities(
+            isCastingRemote = isCastingRemote,
+            isPodcast = podcast != null,
+            seekableLive = seekable,
+            timeShiftActive = timeShift.active,
+        )
+        val signal = readSignal(c, station, isCastingRemote, castDeviceName)
         val detail = if (status == PlaybackStatus.Unavailable || wifiBlocked) {
             PlaybackErrorClassifier.describe(
                 failureKind = failureKind,
@@ -434,28 +482,44 @@ class PlaybackConnection(private val context: Context) {
             wifiOnlyBlocked = wifiBlocked,
             audioSessionId = audioSessionId,
             signal = signal,
+            castSupported = castSupported,
+            isCastingRemote = isCastingRemote,
+            castDeviceName = castDeviceName,
+            castError = castError,
+            outputCapabilities = outputCapabilities,
         )
     }
 
     /** Re-reads signal details on demand (buffer level changes continuously). */
     fun signalSnapshot(): SignalInfo {
         val c = controller ?: return SignalInfo()
-        return readSignal(c, c.currentMediaItem?.toStation())
+        val s = _state.value
+        return readSignal(c, c.currentMediaItem?.toStation(), s.isCastingRemote, s.castDeviceName)
     }
 
-    private fun readSignal(c: MediaController, station: Station?): SignalInfo {
+    private fun readSignal(
+        c: MediaController,
+        station: Station?,
+        isCastingRemote: Boolean = false,
+        castDeviceName: String? = null,
+    ): SignalInfo {
         val format = c.currentTracks.groups
             .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
             ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
         val codec = format?.sampleMimeType?.let(::codecLabel) ?: station?.codec?.uppercase()?.takeIf { it != "UNKNOWN" }
         val streamKbps = format?.let { f -> listOf(f.averageBitrate, f.bitrate).firstOrNull { it > 0 } }?.div(1000)
         val dirKbps = station?.bitrate?.takeIf { it > 0 }?.let { if (it > 2000) it / 1000 else it }
+        val route = if (isCastingRemote) {
+            castDeviceName?.takeIf { it.isNotBlank() } ?: "Google Cast"
+        } else {
+            describeRoute(context)
+        }
         return SignalInfo(
             codec = codec,
             bitrateKbps = streamKbps ?: dirKbps,
             bitrateFromDirectory = streamKbps == null && dirKbps != null,
             bufferedMs = c.takeIf { it.playbackState != Player.STATE_IDLE }?.totalBufferedDuration,
-            route = describeRoute(context),
+            route = route,
         )
     }
 

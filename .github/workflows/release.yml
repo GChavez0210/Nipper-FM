@@ -43,7 +43,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testPlayDebugUnitTest :app:testFossDebugUnitTest --stacktrace
 
       - name: Decode signing keystore
         id: signing
@@ -63,12 +63,13 @@ jobs:
           NIPPERFM_STORE_PASSWORD: ${{ secrets.NIPPERFM_STORE_PASSWORD }}
           NIPPERFM_KEY_ALIAS: ${{ secrets.NIPPERFM_KEY_ALIAS }}
           NIPPERFM_KEY_PASSWORD: ${{ secrets.NIPPERFM_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: ./gradlew :app:assemblePlayRelease :app:assembleFossRelease --stacktrace
 
       - name: Rename APK
         run: |
           mkdir -p dist-release
-          cp app/build/outputs/apk/release/*.apk "dist-release/NipperFM-${{ steps.version.outputs.version }}.apk"
+          cp app/build/outputs/apk/play/release/*.apk "dist-release/NipperFM-Play-${{ steps.version.outputs.version }}.apk"
+          cp app/build/outputs/apk/foss/release/*.apk "dist-release/NipperFM-Foss-${{ steps.version.outputs.version }}.apk"
           (cd dist-release && sha256sum *.apk > SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@v4

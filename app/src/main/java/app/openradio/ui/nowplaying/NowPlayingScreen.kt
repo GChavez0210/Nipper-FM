@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -37,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Forward30
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -87,6 +90,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.openradio.domain.CastErrorDetail
 import app.openradio.domain.DataUsageMath
 import app.openradio.domain.OnAirEntry
 import app.openradio.domain.PlaybackErrorDetail
@@ -103,6 +107,7 @@ import app.openradio.playback.LivePosition
 import app.openradio.playback.PlayerUiState
 import app.openradio.playback.PodcastPosition
 import app.openradio.playback.SignalInfo
+import app.openradio.playback.CastPlatform
 import app.openradio.ui.AppViewModel
 import app.openradio.ui.components.FavoriteButton
 import app.openradio.ui.components.LiveAudioVisualizerPanel
@@ -186,18 +191,50 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
     ) {
-        if (onClose != null) Row(
+        // FOSS builds have no Cast button, so keep the old layout (no row) when there's no close button.
+        if (onClose != null || CastPlatform.isCastAvailable) Row(
             Modifier.fillMaxWidth().padding(top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            IconButton(
-                onClick = onClose,
+            if (onClose != null) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .neuRaised(shape = RoundedCornerShape(14.dp), elevation = 1.dp),
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowDown, "Close Now Playing")
+                }
+            } else {
+                Spacer(Modifier.size(44.dp))
+            }
+            CastPlatform.CastRouteButton(
                 modifier = Modifier
                     .size(44.dp)
                     .neuRaised(shape = RoundedCornerShape(14.dp), elevation = 1.dp),
-            ) {
-                Icon(Icons.Filled.KeyboardArrowDown, "Close Now Playing")
-            }
+            )
+        }
+
+        if (ui.isCastingRemote) {
+            Spacer(Modifier.height(10.dp))
+            CastRemoteBanner(
+                deviceName = ui.castDeviceName,
+                onDisconnect = vm.playback::disconnectCast,
+            )
+        }
+        val castErr = ui.castError
+        if (castErr != null) {
+            Spacer(Modifier.height(10.dp))
+            CastErrorCard(
+                error = castErr,
+                onPlayOnPhone = vm.playback::playOnPhone,
+                onTryAlternateFeed = {
+                    vm.loadAlternateFeeds(station)
+                    showFeeds = true
+                },
+                onDismiss = vm.playback::clearCastError,
+            )
         }
 
         Spacer(Modifier.height(12.dp))
@@ -330,7 +367,9 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
             }
         }
 
-        LiveAudioVisualizerPanel(ui.audioSessionId, ui.isPlaying)
+        if (ui.outputCapabilities.canUseSpectrum) {
+            LiveAudioVisualizerPanel(ui.audioSessionId, ui.isPlaying)
+        }
 
         val canRewind30s = ui.canTimeShiftLive && (livePos?.positionMs ?: 0L) >= 30_000L
         val canReturnLive = ui.canTimeShiftLive && livePos != null && !livePos!!.atLiveEdge
@@ -345,7 +384,9 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
             PlaybackSkipButton(
                 icon = Icons.Filled.Replay30,
                 label = "-30s",
-                contentDescription = if (canRewind30s) {
+                contentDescription = if (ui.isCastingRemote) {
+                    "Live rewind is not available while casting"
+                } else if (canRewind30s) {
                     "Rewind 30 seconds"
                 } else {
                     "Rewind 30 seconds available once 30 seconds are buffered"
@@ -403,13 +444,20 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
                         if (station.customLogoUrl != null) "Custom logo set" else "Set custom image or URL",
                         Icons.Filled.Image,
                     ),
-                    NeuMenuOption("Station equalizer", NowPlayingMenu.Equalizer, "Apply a preset when tuning", Icons.Filled.GraphicEq),
+                    NeuMenuOption(
+                        "Station equalizer",
+                        NowPlayingMenu.Equalizer,
+                        if (ui.outputCapabilities.canUseEqualizer) "Apply a preset when tuning" else "Phone audio only",
+                        Icons.Filled.GraphicEq,
+                    ),
                     NeuMenuOption("Add to home screen", NowPlayingMenu.Shortcut, "Create a station shortcut", Icons.Filled.Tune),
                     NeuMenuOption("Stream source", NowPlayingMenu.Source, "Alternate feeds, codec & bitrate", Icons.Filled.Tune),
                     NeuMenuOption(
                         "Volume trim",
                         NowPlayingMenu.Trim,
-                        if (ui.volumeTrimDb == 0) "Balance this station's loudness" else "This station: ${VolumeTrim.label(ui.volumeTrimDb)}",
+                        if (!ui.outputCapabilities.canUseVolumeTrim) "Phone audio only"
+                        else if (ui.volumeTrimDb == 0) "Balance this station's loudness"
+                        else "This station: ${VolumeTrim.label(ui.volumeTrimDb)}",
                         Icons.AutoMirrored.Filled.VolumeUp,
                     ),
                 ),
@@ -422,8 +470,20 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
                             vm.loadAlternateFeeds(station)
                             showFeeds = true
                         }
-                        NowPlayingMenu.Trim -> showTrim = true
-                        NowPlayingMenu.Equalizer -> showEq = true
+                        NowPlayingMenu.Trim -> {
+                            if (!ui.outputCapabilities.canUseVolumeTrim) {
+                                vm.showMessage("Volume trim is only available on phone audio")
+                            } else {
+                                showTrim = true
+                            }
+                        }
+                        NowPlayingMenu.Equalizer -> {
+                            if (!ui.outputCapabilities.canUseEqualizer) {
+                                vm.showMessage("Equalizer is only available on phone audio")
+                            } else {
+                                showEq = true
+                            }
+                        }
                         NowPlayingMenu.Shortcut -> {
                             if (!app.openradio.ShortcutPublisher.pinStation(context, station)) {
                                 android.widget.Toast.makeText(context, "This launcher could not pin the shortcut", android.widget.Toast.LENGTH_SHORT).show()
@@ -541,18 +601,46 @@ private fun PodcastNowPlayingContent(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
     ) {
-        if (onClose != null) Row(
+        if (onClose != null || CastPlatform.isCastAvailable) Row(
             Modifier.fillMaxWidth().padding(top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            IconButton(
-                onClick = onClose,
+            if (onClose != null) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .neuRaised(shape = RoundedCornerShape(14.dp), elevation = 1.dp),
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowDown, "Close Now Playing")
+                }
+            } else {
+                Spacer(Modifier.size(44.dp))
+            }
+            CastPlatform.CastRouteButton(
                 modifier = Modifier
                     .size(44.dp)
                     .neuRaised(shape = RoundedCornerShape(14.dp), elevation = 1.dp),
-            ) {
-                Icon(Icons.Filled.KeyboardArrowDown, "Close Now Playing")
-            }
+            )
+        }
+
+        if (ui.isCastingRemote) {
+            Spacer(Modifier.height(10.dp))
+            CastRemoteBanner(
+                deviceName = ui.castDeviceName,
+                onDisconnect = vm.playback::disconnectCast,
+            )
+        }
+        val castErr = ui.castError
+        if (castErr != null) {
+            Spacer(Modifier.height(10.dp))
+            CastErrorCard(
+                error = castErr,
+                onPlayOnPhone = vm.playback::playOnPhone,
+                onTryAlternateFeed = null,
+                onDismiss = vm.playback::clearCastError,
+            )
         }
 
         Spacer(Modifier.height(12.dp))
@@ -1297,4 +1385,123 @@ private fun SignalRow(label: String, value: String?) {
         Text(value ?: "Unavailable", style = MaterialTheme.typography.bodyLarge)
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun CastRemoteBanner(
+    deviceName: String?,
+    onDisconnect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .neuInset(shape = RoundedCornerShape(14.dp), depth = 2.dp, accentBorder = accent)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f, fill = false),
+        ) {
+            Icon(
+                Icons.Filled.CastConnected,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    "Casting to ${deviceName?.takeIf { it.isNotBlank() } ?: "Cast device"}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "Receiver handles playback directly",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        TextButton(
+            onClick = onDisconnect,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            Text("Disconnect", style = MaterialTheme.typography.labelMedium, color = accent)
+        }
+    }
+}
+
+@Composable
+private fun CastErrorCard(
+    error: CastErrorDetail,
+    onPlayOnPhone: () -> Unit,
+    onTryAlternateFeed: (() -> Unit)?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val errColor = MaterialTheme.colorScheme.error
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .neuRaised(shape = RoundedCornerShape(14.dp), elevation = 3.dp)
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.WarningAmber,
+                contentDescription = null,
+                tint = errColor,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                error.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = errColor,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            error.message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (error.canPlayOnPhone) {
+                OutlinedButton(
+                    onClick = onPlayOnPhone,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text("Play on phone", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (error.canTryAlternateFeed && onTryAlternateFeed != null) {
+                OutlinedButton(
+                    onClick = onTryAlternateFeed,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text("Alternate feed", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text("Dismiss", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
 }
