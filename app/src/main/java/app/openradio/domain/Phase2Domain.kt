@@ -127,6 +127,8 @@ object PlaybackErrorClassifier {
         deviceHasNetwork: Boolean,
         wifiOnlyBlocked: Boolean = false,
         bitrateKbps: Int = 0,
+        isPodcast: Boolean = false,
+        httpStatusCode: Int? = null,
     ): PlaybackErrorDetail {
         if (wifiOnlyBlocked) {
             val usage = DataUsageEstimator.formatHourly(bitrateKbps)
@@ -145,6 +147,44 @@ object PlaybackErrorClassifier {
                 message = "Your phone is offline. Playback will resume automatically as soon as your connection returns.",
                 actionLabel = "Retry now",
             )
+        }
+        if (isPodcast) {
+            if (httpStatusCode == 404 || httpStatusCode == 410) {
+                return PlaybackErrorDetail(
+                    kind = PlaybackErrorKind.StationUnavailable,
+                    title = "Episode unavailable",
+                    message = "The podcast publisher's server returned HTTP $httpStatusCode (file not found). This episode may have been removed or archived.",
+                    actionLabel = "Retry",
+                )
+            }
+            if (httpStatusCode != null && httpStatusCode >= 400) {
+                return PlaybackErrorDetail(
+                    kind = PlaybackErrorKind.StationUnavailable,
+                    title = "Episode couldn't load",
+                    message = "The podcast host returned HTTP $httpStatusCode. Tap Retry to try again.",
+                    actionLabel = "Retry",
+                )
+            }
+            return when (failureKind) {
+                FailureKind.StaleUrl, FailureKind.Network -> PlaybackErrorDetail(
+                    kind = PlaybackErrorKind.StationUnavailable,
+                    title = "Couldn't reach episode audio",
+                    message = "The podcast publisher's server didn't respond. Check your connection or tap Retry.",
+                    actionLabel = "Retry",
+                )
+                FailureKind.Other -> PlaybackErrorDetail(
+                    kind = PlaybackErrorKind.UnsupportedStream,
+                    title = "Unsupported episode audio",
+                    message = "This episode's audio format couldn't be decoded.",
+                    actionLabel = "Retry",
+                )
+                FailureKind.BehindLive, null -> PlaybackErrorDetail(
+                    kind = PlaybackErrorKind.StationUnavailable,
+                    title = "Episode playback stopped",
+                    message = "Playback stopped unexpectedly. Tap Retry to try again.",
+                    actionLabel = "Retry",
+                )
+            }
         }
         return when (failureKind) {
             FailureKind.StaleUrl, FailureKind.Network -> PlaybackErrorDetail(

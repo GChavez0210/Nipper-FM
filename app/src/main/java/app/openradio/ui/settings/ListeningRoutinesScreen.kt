@@ -1,7 +1,6 @@
 package app.openradio.ui.settings
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.openradio.RadioApp
 import app.openradio.domain.Station
@@ -89,7 +89,7 @@ internal fun ListeningRoutinesSettings(modifier: Modifier = Modifier) {
         }
         if (!canSchedule && Build.VERSION.SDK_INT >= 31) {
             OutlinedButton(onClick = {
-                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri()))
             }) { Text("Allow alarms and reminders") }
         }
         routines.sortedWith(compareBy({ it.hour }, { it.minute })).forEach { routine ->

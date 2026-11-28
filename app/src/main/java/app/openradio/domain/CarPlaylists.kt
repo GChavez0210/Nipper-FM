@@ -46,14 +46,12 @@ data class CarQueue(val stations: List<Station>, val startIndex: Int) {
 
 object CarPlaylists {
     /** Favorites in a Collection, in Favorites order. */
-    fun collection(favorites: List<SavedStation>, name: String): List<Station> {
-        val target = name.trim()
-        return favorites.filter { it.groupName?.trim().equals(target, ignoreCase = true) }.map { it.station }
-    }
+    fun collection(favorites: List<SavedStation>, name: String): List<Station> =
+        favorites.filter { it.inCollection(name) }.map { it.station }
 
     /** Collections that have at least one station, in first-seen order. */
     fun collectionNames(favorites: List<SavedStation>): List<String> =
-        favorites.mapNotNull { it.groupName?.trim()?.takeIf(String::isNotEmpty) }.distinctBy { it.lowercase() }
+        favorites.flatMap { it.collections }.distinctBy { it.lowercase() }
 
     /**
      * The queue for a bare Play. A playlist resumes at the last station played when that station

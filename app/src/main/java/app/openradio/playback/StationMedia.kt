@@ -1,12 +1,12 @@
 package app.openradio.playback
 
 import android.os.Bundle
-import androidx.core.net.toUri
-import androidx.core.os.bundleOf
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import app.openradio.domain.PodcastEpisodePlayback
 import app.openradio.domain.Station
+import java.util.Base64
 
 /** Stable media IDs shared by the phone UI, the media session and Android Auto. */
 object MediaIds {
@@ -20,6 +20,7 @@ object MediaIds {
     const val BROWSE = "browse"
     const val ALL_FAVORITES = "playlist_all"
     private const val STATION_PREFIX = "station:"
+    private const val PODCAST_PREFIX = "podcast:"
     private const val PLAYLIST_PREFIX = "playlist:"
     private const val SOURCE_SEPARATOR = '|'
     private const val COUNTRY_PREFIX = "country:"
@@ -33,6 +34,15 @@ object MediaIds {
     fun stationIn(uuid: String, folderId: String) = station(uuid) + SOURCE_SEPARATOR + folderId
     fun sourceFolder(mediaId: String): String? =
         mediaId.takeIf { it.startsWith(STATION_PREFIX) }?.substringAfter(SOURCE_SEPARATOR, "")?.takeIf { it.isNotEmpty() }
+
+    fun isPodcast(mediaId: String?): Boolean = mediaId?.startsWith(PODCAST_PREFIX) == true
+
+    fun podcastEpisode(feedUrl: String, episodeId: String): String {
+        val enc = Base64.getUrlEncoder().withoutPadding()
+        val f = enc.encodeToString(feedUrl.toByteArray(Charsets.UTF_8))
+        val e = enc.encodeToString(episodeId.toByteArray(Charsets.UTF_8))
+        return "$PODCAST_PREFIX$f.$e"
+    }
 
     fun country(code: String) = COUNTRY_PREFIX + code.uppercase()
     fun countryCode(mediaId: String): String? = mediaId.takeIf { it.startsWith(COUNTRY_PREFIX) }?.removePrefix(COUNTRY_PREFIX)
@@ -57,12 +67,21 @@ object SessionKeys {
     const val CMD_OPEN_SLEEP_TIMER = "app.openradio.OPEN_SLEEP_TIMER"
     const val CMD_SLEEP_END_OF_TRACK = "app.openradio.SLEEP_END_OF_TRACK"
     const val CMD_SET_VOLUME_TRIM = "app.openradio.SET_VOLUME_TRIM"
+    const val CMD_UPDATE_STATION_LOGO = "app.openradio.UPDATE_STATION_LOGO"
+    const val CMD_TIMESHIFT_SEEK_BACK = "app.openradio.TIMESHIFT_SEEK_BACK"
+    const val CMD_TIMESHIFT_SEEK_FORWARD = "app.openradio.TIMESHIFT_SEEK_FORWARD"
+    const val CMD_TIMESHIFT_SEEK_FRACTION = "app.openradio.TIMESHIFT_SEEK_FRACTION"
+    const val CMD_TIMESHIFT_GO_LIVE = "app.openradio.TIMESHIFT_GO_LIVE"
     const val ARG_TRIM_DB = "trim_db"
     const val ARG_MINUTES = "minutes"
     const val ARG_FEED_URL = "feed_url"
     const val ARG_FEED_CODEC = "feed_codec"
     const val ARG_FEED_BITRATE = "feed_bitrate"
     const val ARG_FEED_HLS = "feed_hls"
+    const val ARG_STATION_ID = "station_id"
+    const val ARG_CUSTOM_LOGO_URL = "custom_logo_url"
+    const val ARG_DELTA_MS = "delta_ms"
+    const val ARG_FRACTION = "fraction"
 
     const val EXTRA_RECOVERY = "recovery"          // RecoveryPhase name
     const val EXTRA_ATTEMPT = "attempt"
@@ -70,6 +89,7 @@ object SessionKeys {
     const val EXTRA_MESSAGE = "message"
     const val EXTRA_SLEEP_ENDS_AT = "sleep_ends_at" // wall-clock millis, 0 = none
     const val EXTRA_FAILURE_KIND = "failure_kind"   // FailureKind name
+    const val EXTRA_HTTP_STATUS_CODE = "http_status_code" // HTTP code (0 = none)
     const val EXTRA_DEVICE_ONLINE = "device_online"
     const val EXTRA_WIFI_BLOCKED = "wifi_blocked"
     const val EXTRA_AUDIO_SESSION_ID = "audio_session_id"
@@ -77,6 +97,10 @@ object SessionKeys {
     const val EXTRA_VOLUME_TRIM_DB = "volume_trim_db"
     /** Network bytes streamed since the current station started. */
     const val EXTRA_SESSION_BYTES = "session_bytes"
+    const val EXTRA_TIMESHIFT_ACTIVE = "timeshift_active"
+    const val EXTRA_TIMESHIFT_BUFFERED_MS = "timeshift_buffered_ms"
+    const val EXTRA_TIMESHIFT_BEHIND_MS = "timeshift_behind_ms"
+    const val EXTRA_TIMESHIFT_CAPACITY_MS = "timeshift_capacity_ms"
 }
 
 private const val X_URL = "x_stream_url"
@@ -90,14 +114,31 @@ private const val X_HLS = "x_hls"
 private const val X_CUSTOM = "x_custom"
 private const val X_LAT = "x_lat"
 private const val X_LON = "x_lon"
+private const val X_FAVICON = "x_favicon"
+private const val X_CUSTOM_LOGO = "x_custom_logo"
+
+private const val X_POD_FEED = "x_pod_feed"
+private const val X_POD_EP_ID = "x_pod_ep_id"
+private const val X_POD_SHOW = "x_pod_show"
+private const val X_POD_AUTHOR = "x_pod_author"
+private const val X_POD_AUDIO = "x_pod_audio"
+private const val X_POD_ARTWORK = "x_pod_artwork"
+private const val X_POD_DURATION = "x_pod_duration"
 
 /** Builds a media item. [playable] adds the stream URI so a player can load it; browse items omit it. */
 fun Station.toMediaItem(playable: Boolean, sourceFolder: String? = null): MediaItem {
-    val extras = bundleOf(
-        X_URL to streamUrl, X_COUNTRY to country, X_CC to countryCode, X_STATE to state,
-        X_TAGS to tags.joinToString(","), X_CODEC to codec, X_BITRATE to bitrate, X_HLS to isHls,
-        X_CUSTOM to isCustom,
-    ).apply {
+    val extras = Bundle().apply {
+        putString(X_URL, streamUrl)
+        putString(X_COUNTRY, country)
+        putString(X_CC, countryCode)
+        putString(X_STATE, state)
+        putString(X_TAGS, tags.joinToString(","))
+        putString(X_CODEC, codec)
+        putInt(X_BITRATE, bitrate)
+        putBoolean(X_HLS, isHls)
+        putBoolean(X_CUSTOM, isCustom)
+        putString(X_FAVICON, faviconUrl)
+        putString(X_CUSTOM_LOGO, customLogoUrl)
         latitude?.let { putDouble(X_LAT, it) }
         longitude?.let { putDouble(X_LON, it) }
     }
@@ -108,7 +149,7 @@ fun Station.toMediaItem(playable: Boolean, sourceFolder: String? = null): MediaI
         .setDisplayTitle(name)
         .setSubtitle(location.ifEmpty { null })
         .setStation(name)
-        .setArtworkUri(faviconUrl?.toUri())
+        .setArtworkUri(ArtworkContentProvider.toExternalArtworkUri(effectiveLogoUrl))
         .setIsPlayable(true)
         .setIsBrowsable(false)
         .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)
@@ -128,12 +169,18 @@ fun MediaItem.toStation(): Station? {
     val id = MediaIds.stationId(mediaId) ?: return null
     val x: Bundle? = mediaMetadata.extras
     val url = localConfiguration?.uri?.toString() ?: x?.getString(X_URL) ?: return null
+    val customLogo = x?.getString(X_CUSTOM_LOGO)?.takeIf { it.isNotBlank() }
+    val favicon = if (x?.containsKey(X_FAVICON) == true) {
+        x.getString(X_FAVICON)
+    } else {
+        mediaMetadata.artworkUri?.toString()?.takeUnless(ArtworkContentProvider::isDefaultLogoUri)
+    }
     return Station(
         id = id,
         name = mediaMetadata.station?.toString() ?: mediaMetadata.displayTitle?.toString()
             ?: mediaMetadata.title?.toString() ?: "Station",
         streamUrl = url,
-        faviconUrl = mediaMetadata.artworkUri?.toString(),
+        faviconUrl = favicon,
         country = x?.getString(X_COUNTRY),
         countryCode = x?.getString(X_CC),
         state = x?.getString(X_STATE),
@@ -144,5 +191,70 @@ fun MediaItem.toStation(): Station? {
         latitude = if (x?.containsKey(X_LAT) == true) x.getDouble(X_LAT) else null,
         longitude = if (x?.containsKey(X_LON) == true) x.getDouble(X_LON) else null,
         isCustom = x?.getBoolean(X_CUSTOM) ?: id.startsWith("custom:"),
+        customLogoUrl = customLogo,
+    )
+}
+
+/** Builds a Media3 [MediaItem] for streaming, seeking, and resuming a podcast episode. */
+fun PodcastEpisodePlayback.toMediaItem(playable: Boolean = true): MediaItem {
+    val extras = Bundle().apply {
+        putString(X_POD_FEED, feedUrl)
+        putString(X_POD_EP_ID, episodeId)
+        putString(X_POD_SHOW, showTitle)
+        putString(X_POD_AUTHOR, author)
+        putString(X_POD_AUDIO, audioUrl)
+        putString(X_POD_ARTWORK, artworkUrl)
+        putLong(X_POD_DURATION, durationMs)
+    }
+    val metadata = MediaMetadata.Builder()
+        .setTitle(title)
+        .setDisplayTitle(title)
+        .setArtist(author ?: showTitle)
+        .setAlbumTitle(showTitle)
+        .setSubtitle(showTitle)
+        .setArtworkUri(ArtworkContentProvider.toExternalArtworkUri(artworkUrl))
+        .setIsPlayable(true)
+        .setIsBrowsable(false)
+        .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+        .setExtras(extras)
+        .build()
+    val builder = MediaItem.Builder()
+        .setMediaId(MediaIds.podcastEpisode(feedUrl, episodeId))
+        .setMediaMetadata(metadata)
+    if (playable) {
+        builder.setUri(audioUrl)
+        if (audioUrl.contains(".m3u8", ignoreCase = true)) {
+            builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
+    }
+    return builder.build()
+}
+
+/** Reconstructs the podcast episode carried by a media item created by [toMediaItem]. */
+fun MediaItem.toPodcastEpisode(): PodcastEpisodePlayback? {
+    if (!MediaIds.isPodcast(mediaId)) return null
+    val x = mediaMetadata.extras ?: return null
+    val feedUrl = x.getString(X_POD_FEED)?.takeIf { it.isNotBlank() } ?: return null
+    val episodeId = x.getString(X_POD_EP_ID)?.takeIf { it.isNotBlank() } ?: return null
+    val audioUrl = localConfiguration?.uri?.toString() ?: x.getString(X_POD_AUDIO)?.takeIf { it.isNotBlank() } ?: return null
+    val title = mediaMetadata.title?.toString() ?: mediaMetadata.displayTitle?.toString() ?: "Episode"
+    val showTitle = x.getString(X_POD_SHOW)?.takeIf { it.isNotBlank() }
+        ?: mediaMetadata.albumTitle?.toString()
+        ?: mediaMetadata.subtitle?.toString()
+        ?: "Podcast"
+    val art = if (x.containsKey(X_POD_ARTWORK)) {
+        x.getString(X_POD_ARTWORK)
+    } else {
+        mediaMetadata.artworkUri?.toString()?.takeUnless(ArtworkContentProvider::isDefaultLogoUri)
+    }
+    return PodcastEpisodePlayback(
+        feedUrl = feedUrl,
+        episodeId = episodeId,
+        title = title,
+        showTitle = showTitle,
+        author = x.getString(X_POD_AUTHOR),
+        audioUrl = audioUrl,
+        artworkUrl = art,
+        durationMs = x.getLong(X_POD_DURATION, 0L),
     )
 }

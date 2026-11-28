@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
-import androidx.core.os.bundleOf
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -16,14 +15,16 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import app.openradio.domain.FailureKind
-import app.openradio.domain.TrackInfoParser
 import app.openradio.domain.PlaybackErrorClassifier
 import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackStatus
 import app.openradio.domain.PlaybackStatusRules
+import app.openradio.domain.PodcastEpisodePlayback
 import app.openradio.domain.RecoveryPhase
 import app.openradio.domain.Station
 import app.openradio.domain.StreamFeed
+import app.openradio.domain.TimeShiftSnapshot
+import app.openradio.domain.TrackInfoParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,14 +38,21 @@ data class SignalInfo(
     val route: String? = null,
 )
 
-data class LivePosition(val positionMs: Long, val windowMs: Long) {
+data class LivePosition(
+    val positionMs: Long,
+    val windowMs: Long,
+    val fromDeviceBuffer: Boolean = false,
+) {
     val behindLiveMs: Long get() = (windowMs - positionMs).coerceAtLeast(0)
     val atLiveEdge: Boolean get() = behindLiveMs < 3_000
 }
 
+data class PodcastPosition(val positionMs: Long, val durationMs: Long)
+
 data class PlayerUiState(
     val connected: Boolean = false,
     val station: Station? = null,
+    val podcastEpisode: PodcastEpisodePlayback? = null,
     val status: PlaybackStatus = PlaybackStatus.None,
     /** "Artist - Title" (or just the title) from in-stream metadata. */
     val trackTitle: String? = null,
@@ -53,8 +61,11 @@ data class PlayerUiState(
     /** Cover art for the current song, when the stream or a lookup supplied one. */
     val trackArtworkUrl: String? = null,
     val isPlaying: Boolean = false,
-    /** Non-null only when the stream exposes a seekable live window. */
+    /** True when the current stream exposes a native seekable live window (e.g. HLS DVR). */
     val seekableLive: Boolean = false,
+    /** On-device PCM time-shift buffer state for non-seekable Icecast/Shoutcast streams. */
+    val timeShift: TimeShiftSnapshot = TimeShiftSnapshot(),
+    val playbackSpeed: Float = 1f,
     val sleepEndsAtMs: Long = 0L,
     /** Sleep is waiting for the current track to end ([sleepEndsAtMs] is then only the safety cap). */
     val sleepAtEndOfTrack: Boolean = false,
@@ -68,7 +79,11 @@ data class PlayerUiState(
     val wifiOnlyBlocked: Boolean = false,
     val audioSessionId: Int = 0,
     val signal: SignalInfo = SignalInfo(),
-)
+) {
+    val isPodcast: Boolean get() = podcastEpisode != null
+    val hasActiveMedia: Boolean get() = station != null || podcastEpisode != null
+    val canTimeShiftLive: Boolean get() = !isPodcast && (seekableLive || timeShift.active)
+}
 
 @OptIn(UnstableApi::class)
 /** Phone-side MediaController wrapper: one StateFlow that mirrors the service's session. */
@@ -118,6 +133,17 @@ class PlaybackConnection(private val context: Context) {
         it.play()
     }
 
+    fun playPodcast(episode: PodcastEpisodePlayback, startPositionMs: Long = C.TIME_UNSET) = withController { c ->
+        val item = episode.toMediaItem(playable = true)
+        if (startPositionMs != C.TIME_UNSET) {
+            c.setMediaItem(item, startPositionMs)
+        } else {
+            c.setMediaItem(item)
+        }
+        c.prepare()
+        c.play()
+    }
+
     /** Loads [station] into the player ready to start without auto-playing (for Last Station shortcut). */
     fun prepareReady(station: Station) = withController {
         if (it.currentMediaItem?.mediaId != MediaIds.station(station.id)) {
@@ -125,6 +151,16 @@ class PlaybackConnection(private val context: Context) {
             it.setMediaItem(station.toMediaItem(playable = true))
             it.prepare()
         }
+    }
+
+    fun updateStationLogo(stationId: String, customLogoUrl: String?) = withController { c ->
+        c.sendCustomCommand(
+            SessionCommand(SessionKeys.CMD_UPDATE_STATION_LOGO, Bundle.EMPTY),
+            Bundle().apply {
+                putString(SessionKeys.ARG_STATION_ID, stationId)
+                putString(SessionKeys.ARG_CUSTOM_LOGO_URL, customLogoUrl)
+            },
+        )
     }
 
     fun retryCurrent() = withController { c ->
@@ -142,12 +178,12 @@ class PlaybackConnection(private val context: Context) {
     fun selectStreamFeed(feed: StreamFeed) = withController { c ->
         c.sendCustomCommand(
             SessionCommand(SessionKeys.CMD_SELECT_FEED, Bundle.EMPTY),
-            bundleOf(
-                SessionKeys.ARG_FEED_URL to feed.streamUrl,
-                SessionKeys.ARG_FEED_CODEC to feed.codec,
-                SessionKeys.ARG_FEED_BITRATE to feed.bitrateKbps,
-                SessionKeys.ARG_FEED_HLS to feed.isHls,
-            ),
+            Bundle().apply {
+                putString(SessionKeys.ARG_FEED_URL, feed.streamUrl)
+                putString(SessionKeys.ARG_FEED_CODEC, feed.codec)
+                putInt(SessionKeys.ARG_FEED_BITRATE, feed.bitrateKbps)
+                putBoolean(SessionKeys.ARG_FEED_HLS, feed.isHls)
+            },
         )
     }
 
@@ -158,9 +194,22 @@ class PlaybackConnection(private val context: Context) {
             s.status == PlaybackStatus.Unavailable || s.status == PlaybackStatus.Reconnecting && !c.playWhenReady -> {
                 c.prepare(); c.play()
             }
+            c.playbackState == Player.STATE_ENDED -> {
+                c.seekTo(0L); c.prepare(); c.play()
+            }
             c.playWhenReady -> c.pause()
             else -> { c.prepare(); c.play() }
         }
+    }
+
+    fun setPlaybackSpeed(speed: Float) = withController { c ->
+        c.setPlaybackSpeed(speed.coerceIn(0.5f, 3.0f))
+    }
+
+    fun seekToPosition(positionMs: Long) = withController { c ->
+        val dur = c.duration
+        val clamped = if (dur != C.TIME_UNSET && dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        c.seekTo(clamped)
     }
 
     private fun liveWindowMs(c: MediaController): Long {
@@ -171,35 +220,70 @@ class PlaybackConnection(private val context: Context) {
     }
 
     fun seekBack(ms: Long = 15_000) = withController { c ->
-        val win = liveWindowMs(c)
+        val s = _state.value
+        if (!s.isPodcast && !s.seekableLive && s.timeShift.active) {
+            c.sendCustomCommand(
+                SessionCommand(SessionKeys.CMD_TIMESHIFT_SEEK_BACK, Bundle.EMPTY),
+                Bundle().apply { putLong(SessionKeys.ARG_DELTA_MS, ms) },
+            )
+            return@withController
+        }
+        val win = if (s.isPodcast) 0L else liveWindowMs(c)
         val base = if (win > 0L) c.currentPosition.coerceAtMost(win) else c.currentPosition
         c.seekTo((base - ms).coerceAtLeast(0))
     }
 
     fun seekForward(ms: Long = 30_000) = withController { c ->
-        val win = liveWindowMs(c).takeIf { it > 0L } ?: c.duration
+        val s = _state.value
+        if (!s.isPodcast && !s.seekableLive && s.timeShift.active) {
+            c.sendCustomCommand(
+                SessionCommand(SessionKeys.CMD_TIMESHIFT_SEEK_FORWARD, Bundle.EMPTY),
+                Bundle().apply { putLong(SessionKeys.ARG_DELTA_MS, ms) },
+            )
+            return@withController
+        }
+        val win = (if (s.isPodcast) 0L else liveWindowMs(c)).takeIf { it > 0L } ?: c.duration
         val target = c.currentPosition + ms
         c.seekTo(if (win != C.TIME_UNSET && win > 0L) target.coerceAtMost(win) else target)
     }
 
     fun seekToFraction(fraction: Float) = withController { c ->
-        val win = liveWindowMs(c).takeIf { it > 0L } ?: c.duration
-        if (win != C.TIME_UNSET && win > 0L) c.seekTo((win * fraction.coerceIn(0f, 1f)).toLong())
+        val s = _state.value
+        val f = fraction.coerceIn(0f, 1f)
+        if (!s.isPodcast && !s.seekableLive && s.timeShift.active) {
+            c.sendCustomCommand(
+                SessionCommand(SessionKeys.CMD_TIMESHIFT_SEEK_FRACTION, Bundle.EMPTY),
+                Bundle().apply { putFloat(SessionKeys.ARG_FRACTION, f) },
+            )
+            return@withController
+        }
+        val win = (if (s.isPodcast) 0L else liveWindowMs(c)).takeIf { it > 0L } ?: c.duration
+        if (win != C.TIME_UNSET && win > 0L) c.seekTo((win * f).toLong())
     }
 
-    fun jumpToLive() = withController { it.seekToDefaultPosition() }
+    fun jumpToLive() = withController { c ->
+        val s = _state.value
+        if (!s.isPodcast && !s.seekableLive && s.timeShift.active) {
+            c.sendCustomCommand(
+                SessionCommand(SessionKeys.CMD_TIMESHIFT_GO_LIVE, Bundle.EMPTY),
+                Bundle.EMPTY,
+            )
+            return@withController
+        }
+        c.seekToDefaultPosition()
+    }
 
     fun setSleepTimer(minutes: Int?) = withController { c ->
         c.sendCustomCommand(
             SessionCommand(SessionKeys.CMD_SLEEP, Bundle.EMPTY),
-            bundleOf(SessionKeys.ARG_MINUTES to (minutes ?: 0)),
+            Bundle().apply { putInt(SessionKeys.ARG_MINUTES, minutes ?: 0) },
         )
     }
 
     fun addSleepMinutes(extraMinutes: Int = 15) = withController { c ->
         c.sendCustomCommand(
             SessionCommand(SessionKeys.CMD_SLEEP_ADD, Bundle.EMPTY),
-            bundleOf(SessionKeys.ARG_MINUTES to extraMinutes),
+            Bundle().apply { putInt(SessionKeys.ARG_MINUTES, extraMinutes) },
         )
     }
 
@@ -212,21 +296,41 @@ class PlaybackConnection(private val context: Context) {
     fun setVolumeTrim(db: Int) = withController { c ->
         c.sendCustomCommand(
             SessionCommand(SessionKeys.CMD_SET_VOLUME_TRIM, Bundle.EMPTY),
-            bundleOf(SessionKeys.ARG_TRIM_DB to db),
+            Bundle().apply { putInt(SessionKeys.ARG_TRIM_DB, db) },
         )
     }
 
     fun livePosition(): LivePosition? {
         val c = controller ?: return null
-        val win = liveWindowMs(c)
-        if (!_state.value.seekableLive || win <= 0L) return null
-        return LivePosition(c.currentPosition.coerceIn(0, win), win)
+        val s = _state.value
+        if (s.isPodcast) return null
+        if (s.seekableLive) {
+            val win = liveWindowMs(c)
+            if (win > 0L) return LivePosition(c.currentPosition.coerceIn(0, win), win, fromDeviceBuffer = false)
+        }
+        if (s.timeShift.active && s.timeShift.windowMs > 0L) {
+            return LivePosition(
+                positionMs = s.timeShift.positionMs,
+                windowMs = s.timeShift.windowMs,
+                fromDeviceBuffer = true,
+            )
+        }
+        return null
+    }
+
+    fun podcastPosition(): PodcastPosition? {
+        val c = controller ?: return null
+        val ep = _state.value.podcastEpisode ?: return null
+        val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: ep.durationMs
+        val pos = c.currentPosition.coerceAtLeast(0L)
+        return PodcastPosition(pos, dur.coerceAtLeast(pos))
     }
 
     private fun refresh() {
         val c = controller ?: return
         val item = c.currentMediaItem
-        val station = item?.toStation()
+        val podcast = item?.toPodcastEpisode()
+        val station = if (podcast == null) item?.toStation() else null
         val extras = c.sessionExtras
         val recovery = runCatching {
             RecoveryPhase.valueOf(extras.getString(SessionKeys.EXTRA_RECOVERY) ?: RecoveryPhase.Idle.name)
@@ -243,7 +347,7 @@ class PlaybackConnection(private val context: Context) {
         } else {
             PlaybackStatusRules.derive(
                 hasItem = item != null,
-                playWhenReady = c.playWhenReady,
+                playWhenReady = c.playWhenReady && c.playbackState != Player.STATE_ENDED,
                 isReady = c.playbackState == Player.STATE_READY,
                 isBuffering = c.playbackState == Player.STATE_BUFFERING,
                 hasError = c.playerError != null,
@@ -252,15 +356,40 @@ class PlaybackConnection(private val context: Context) {
         }
 
         // The session splits artist and song (see TrackInfoPlayer); rejoin them for history and copying.
-        val track = TrackInfoParser.parse(c.mediaMetadata.title?.toString(), c.mediaMetadata.artist?.toString(), station?.name)
-        val trackArt = c.mediaMetadata.artworkUri?.toString()
-            ?.takeIf { track != null && it != station?.faviconUrl && it != item?.mediaMetadata?.artworkUri?.toString() }
+        val track = if (station != null) {
+            TrackInfoParser.parse(c.mediaMetadata.title?.toString(), c.mediaMetadata.artist?.toString(), station.name)
+        } else {
+            null
+        }
+        val trackArt = if (station != null) {
+            c.mediaMetadata.artworkUri?.toString()
+                ?.takeIf {
+                    track != null &&
+                        it != station.effectiveLogoUrl &&
+                        it != item?.mediaMetadata?.artworkUri?.toString() &&
+                        !ArtworkContentProvider.isDefaultLogoUri(it)
+                }
+        } else {
+            null
+        }
 
-        val win = liveWindowMs(c)
-        val seekable = item != null && c.isCurrentMediaItemLive && c.isCurrentMediaItemSeekable &&
+        val win = if (podcast == null) liveWindowMs(c) else 0L
+        val seekable = item != null && podcast == null && c.isCurrentMediaItemLive && c.isCurrentMediaItemSeekable &&
             c.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) &&
             win > 0L
 
+        val timeShift = if (podcast == null && !seekable) {
+            TimeShiftSnapshot(
+                active = extras.getBoolean(SessionKeys.EXTRA_TIMESHIFT_ACTIVE, false),
+                bufferedMs = extras.getLong(SessionKeys.EXTRA_TIMESHIFT_BUFFERED_MS, 0L),
+                behindLiveMs = extras.getLong(SessionKeys.EXTRA_TIMESHIFT_BEHIND_MS, 0L),
+                capacityMs = extras.getLong(SessionKeys.EXTRA_TIMESHIFT_CAPACITY_MS, 0L),
+            )
+        } else {
+            TimeShiftSnapshot()
+        }
+
+        val httpStatusCode = extras.getInt(SessionKeys.EXTRA_HTTP_STATUS_CODE, 0).takeIf { it > 0 }
         val signal = readSignal(c, station)
         val detail = if (status == PlaybackStatus.Unavailable || wifiBlocked) {
             PlaybackErrorClassifier.describe(
@@ -268,6 +397,8 @@ class PlaybackConnection(private val context: Context) {
                 deviceHasNetwork = deviceOnline,
                 wifiOnlyBlocked = wifiBlocked,
                 bitrateKbps = signal.bitrateKbps ?: station?.bitrate ?: 0,
+                isPodcast = podcast != null,
+                httpStatusCode = httpStatusCode,
             )
         } else {
             null
@@ -276,6 +407,7 @@ class PlaybackConnection(private val context: Context) {
         _state.value = PlayerUiState(
             connected = true,
             station = station,
+            podcastEpisode = podcast,
             status = status,
             trackTitle = track?.display,
             trackArtist = track?.artist,
@@ -283,6 +415,8 @@ class PlaybackConnection(private val context: Context) {
             trackArtworkUrl = trackArt,
             isPlaying = c.isPlaying,
             seekableLive = seekable,
+            timeShift = timeShift,
+            playbackSpeed = c.playbackParameters.speed,
             sleepEndsAtMs = extras.getLong(SessionKeys.EXTRA_SLEEP_ENDS_AT, 0L),
             sleepAtEndOfTrack = extras.getBoolean(SessionKeys.EXTRA_SLEEP_END_OF_TRACK, false),
             volumeTrimDb = extras.getInt(SessionKeys.EXTRA_VOLUME_TRIM_DB, 0),
@@ -290,7 +424,12 @@ class PlaybackConnection(private val context: Context) {
             recoveryAttempt = extras.getInt(SessionKeys.EXTRA_ATTEMPT, 0),
             recoveryMax = extras.getInt(SessionKeys.EXTRA_MAX_ATTEMPTS, 0),
             errorMessage = detail?.message ?: extras.getString(SessionKeys.EXTRA_MESSAGE)
-                ?: if (status == PlaybackStatus.Unavailable) "This station can't be played right now." else null,
+                ?: if (status == PlaybackStatus.Unavailable) {
+                    if (podcast != null) "This episode can't be played right now."
+                    else "This station can't be played right now."
+                } else {
+                    null
+                },
             errorDetail = detail,
             wifiOnlyBlocked = wifiBlocked,
             audioSessionId = audioSessionId,

@@ -6,11 +6,13 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.getSystemService
@@ -20,6 +22,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.openradio.ui.AppRoot
 import app.openradio.ui.AppViewModel
+import app.openradio.ui.theme.LocalNeumorphicStyle
 import app.openradio.ui.theme.NipperFmTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -54,7 +57,15 @@ class MainActivity : ComponentActivity() {
                 }
                 askPermissions.launch(wanted.toTypedArray())
             }
-            NipperFmTheme(prefs) { AppRoot(vm) }
+            NipperFmTheme(prefs) {
+                val dark = LocalNeumorphicStyle.current.isDark
+                SideEffect {
+                    val barStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
+                    enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                    if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+                }
+                AppRoot(vm)
+            }
         }
     }
 

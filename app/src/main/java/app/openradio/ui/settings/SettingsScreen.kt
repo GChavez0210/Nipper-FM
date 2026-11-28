@@ -589,6 +589,9 @@ private fun RestorePreviewDialog(
                 PreviewRow("Collections", "${summary.groupCount}")
                 PreviewRow("Car Presets", "${summary.presetCount}")
                 PreviewRow("Custom Streams", "${summary.customStreamCount}")
+                if (summary.customLogoCount > 0) {
+                    PreviewRow("Custom Logos", "${summary.customLogoCount}")
+                }
                 PreviewRow("Appearance", summary.appearanceSummary)
             }
         },

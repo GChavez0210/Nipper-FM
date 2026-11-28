@@ -20,7 +20,14 @@ data class Station(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val isCustom: Boolean = false,
+    /** User-supplied logo URL or local file:// URI; takes precedence over [faviconUrl]. */
+    val customLogoUrl: String? = null,
 ) {
+    /** Effective station logo: custom user logo when set, else directory favicon. */
+    val effectiveLogoUrl: String?
+        get() = customLogoUrl?.trim()?.takeIf { it.isNotEmpty() }
+            ?: faviconUrl?.trim()?.takeIf { it.isNotEmpty() }
+
     /** "Seattle region, United States" style label; empty when the directory has no location. */
     val location: String
         get() = listOfNotNull(state?.takeIf { it.isNotBlank() }, country?.takeIf { it.isNotBlank() })
@@ -47,6 +54,19 @@ data class SavedStation(
     val lastPlayedAt: Long?,
     val groupName: String? = null,
     val failedLastAttempt: Boolean = false,
-)
+    val groupNames: List<String> = listOfNotNull(groupName?.trim()?.takeIf { it.isNotEmpty() }),
+) {
+    /** All collections this station belongs to, deduplicated case-insensitively. */
+    val collections: List<String>
+        get() = (groupNames + listOfNotNull(groupName))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+
+    fun inCollection(name: String): Boolean {
+        val target = name.trim()
+        return target.isNotEmpty() && collections.any { it.equals(target, ignoreCase = true) }
+    }
+}
 
 data class Country(val name: String, val code: String, val stationCount: Int)

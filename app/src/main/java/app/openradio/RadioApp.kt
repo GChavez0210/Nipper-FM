@@ -5,11 +5,19 @@ import androidx.room.Room
 import app.openradio.data.CarBrowseCache
 import app.openradio.data.CountryLocator
 import app.openradio.data.PlaybackErrorLog
-import app.openradio.data.UsageRepository
+import app.openradio.data.PodcastDirectoryCache
+import app.openradio.data.PodcastDirectoryRefreshWorker
+import app.openradio.data.PodcastRepository
 import app.openradio.data.PreferencesRepository
+import app.openradio.data.StationLogoStorage
 import app.openradio.data.StationRepository
+import app.openradio.data.UsageRepository
 import app.openradio.data.local.AppDatabase
+import app.openradio.data.remote.ApplePodcastsClient
+import app.openradio.data.remote.GPodderClient
+import app.openradio.data.remote.PodcastIndexSearchClient
 import app.openradio.data.remote.RadioBrowserClient
+import app.openradio.data.remote.RssFeedClient
 import app.openradio.data.remote.TrackArtworkClient
 import app.openradio.playback.PlaybackConnection
 import java.util.concurrent.TimeUnit
@@ -23,11 +31,31 @@ class AppContainer(app: Application) {
         .build()
     val directory = RadioBrowserClient(httpClient)
     var artworkClient = TrackArtworkClient(httpClient)
-    private val database = Room.databaseBuilder(app, AppDatabase::class.java, "radio.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
+    val logoStorage = StationLogoStorage(app.filesDir)
+    val database = Room.databaseBuilder(app, AppDatabase::class.java, "radio.db")
+        .addMigrations(
+            AppDatabase.MIGRATION_1_2,
+            AppDatabase.MIGRATION_2_3,
+            AppDatabase.MIGRATION_3_4,
+            AppDatabase.MIGRATION_4_5,
+            AppDatabase.MIGRATION_5_6,
+        )
         .fallbackToDestructiveMigration(true)
         .build()
-    val stations = StationRepository(database, directory)
+    val stations = StationRepository(database, directory, logoStorage)
+    val podcastCache = PodcastDirectoryCache(app.filesDir)
+    val applePodcasts = ApplePodcastsClient(httpClient)
+    val gpodder = GPodderClient(httpClient)
+    val podcastSearch = PodcastIndexSearchClient(httpClient)
+    val rssClient = RssFeedClient(httpClient)
+    var podcasts = PodcastRepository(
+        db = database,
+        gpodder = gpodder,
+        searchClient = podcastSearch,
+        rssClient = rssClient,
+        cache = podcastCache,
+        applePodcasts = applePodcasts,
+    )
     val preferences = PreferencesRepository(app)
     val playback = PlaybackConnection(app)
     val countryLocator = CountryLocator(app)
@@ -43,5 +71,6 @@ class RadioApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        runCatching { PodcastDirectoryRefreshWorker.scheduleDaily(this) }
     }
 }

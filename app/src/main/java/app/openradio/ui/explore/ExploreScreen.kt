@@ -75,8 +75,8 @@ fun ExploreScreen(
     vm: AppViewModel,
     currentStationId: String?,
     onOpenSettings: () -> Unit,
-    onOpenNowPlaying: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onOpenNowPlaying: () -> Unit = {},
 ) {
     val state by vm.explore.state.collectAsState()
     val favoriteIds by vm.favoriteIds.collectAsState()
@@ -276,7 +276,8 @@ fun ExploreScreen(
                 state.loading && state.items.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 state.error != null -> MessagePanel(
                     "Directory unavailable", "",
-                    "Retry", vm.explore::retry, Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.Center),
+                    actionLabel = "Retry", onAction = vm.explore::retry,
                 )
                 state.isEmpty -> MessagePanel(
                     "No stations found", "",
@@ -390,7 +391,7 @@ private fun <T> PickerDialog(
                 Spacer(Modifier.height(6.dp))
                 when {
                     loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    error -> MessagePanel("Couldn't load the list", "", "Retry", onRetry)
+                    error -> MessagePanel("Couldn't load the list", "", actionLabel = "Retry", onAction = onRetry)
                     else -> LazyColumn(Modifier.padding(top = 4.dp)) {
                         items(options.filter { it.first.contains(filter, ignoreCase = true) }, key = { it.first }) { (label, value) ->
                             Row(
