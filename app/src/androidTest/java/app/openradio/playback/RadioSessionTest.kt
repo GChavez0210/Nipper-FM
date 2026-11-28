@@ -4,9 +4,15 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.media.MediaMetadata as PlatformMediaMetadata
+import android.media.session.MediaSessionManager
 import android.os.Bundle
 import android.os.PowerManager
 import androidx.core.content.getSystemService
+import androidx.core.graphics.createBitmap
+import androidx.lifecycle.viewModelScope
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -18,9 +24,14 @@ import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openradio.RadioApp
+import app.openradio.domain.BackupPayload
+import app.openradio.domain.BackupStationRecord
+import app.openradio.ui.AppViewModel
 import app.openradio.data.remote.TrackArtworkClient
+import app.openradio.domain.PodcastEpisodePlayback
 import app.openradio.domain.Station
 import app.openradio.domain.WheelStart
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
@@ -29,6 +40,7 @@ import org.junit.Assume.assumeTrue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.await
@@ -57,6 +69,49 @@ class RadioSessionTest {
         val children = browser.getChildren(MediaIds.ROOT, 0, 20, null).await().value.orEmpty()
         assertEquals(listOf(MediaIds.PRESETS, MediaIds.PLAYLISTS, MediaIds.RECENTS, MediaIds.BROWSE), children.map { it.mediaId })
         assertFalse(browser.playWhenReady)
+    }
+
+    @Test
+    fun restoringBackupUpdatesTheLogoOfThePlayingStation() = withBrowser { browser ->
+        withServer { server ->
+            val station = station(server)
+            val audio = wav(seconds = 20)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = audioResponse(audio)
+            }
+            val prefs = app.container.preferences.appearance.first()
+            val vm = AppViewModel(app.container, prefs)
+            try {
+                browser.setMediaItem(station.toMediaItem(playable = true))
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+                withTimeout(5_000) {
+                    vm.playback.state.first { it.station?.id == station.id }
+                }
+
+                val logo = "http://127.0.0.1:${server.port}/restored-logo.png"
+                vm.applyBackup(
+                    BackupPayload(
+                        themeMode = prefs.themeMode.name,
+                        darkStyle = prefs.darkStyle.name,
+                        accent = prefs.accent.name,
+                        stations = listOf(
+                            BackupStationRecord(station.id, station.name, station.streamUrl, customLogoUrl = logo),
+                        ),
+                    ),
+                    replace = false,
+                )
+
+                withTimeout(5_000) {
+                    vm.playback.state.first { it.station?.customLogoUrl == logo }
+                }
+                assertEquals(logo, browser.currentMediaItem?.mediaMetadata?.artworkUri?.toString())
+                assertTrue(browser.playWhenReady)
+            } finally {
+                vm.viewModelScope.cancel()
+            }
+        }
     }
 
     @Test
@@ -99,9 +154,9 @@ class RadioSessionTest {
             }
             assertEquals("Test Song", browser.mediaMetadata.title?.toString())
             assertEquals("Test Artist", browser.mediaMetadata.artist?.toString())
-            // The queued station keeps its own identity and logo.
+            // The queued station keeps its own identity and Nipper fallback logo.
             assertEquals("Test station", browser.currentMediaItem?.mediaMetadata?.station?.toString())
-            assertEquals(null, browser.currentMediaItem?.mediaMetadata?.artworkUri)
+            assertEquals(ArtworkContentProvider.defaultLogoUri(), browser.currentMediaItem?.mediaMetadata?.artworkUri)
         }
     }
 
@@ -762,6 +817,275 @@ class RadioSessionTest {
                 app.container.stations.deleteGroup(jazzGroup)
                 app.container.preferences.setWheelStart(originalCarPrefs.wheelStart)
             }
+        }
+    }
+
+    @Test
+    fun icecastAndShoutcastLiveRewindBack30sGoLiveAndCustomLogoUpdate() = withBrowser { browser ->
+        withServer { server ->
+            val audio = wav(seconds = 20)
+            val icecastStream = icyStream(audio, "StreamTitle='Icecast Live Show';")
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/icecast" -> MockResponse()
+                        .setHeader("Content-Type", "audio/wav")
+                        .setHeader("icy-metaint", ICY_METAINT)
+                        .setHeader("icy-name", "Icecast Test")
+                        .setBody(Buffer().write(icecastStream))
+                    else -> MockResponse()
+                        .setHeader("Content-Type", "audio/wav")
+                        .setHeader("icy-name", "Shoutcast Test")
+                        .setBody(Buffer().write(audio))
+                }
+            }
+
+            // 1. Icecast stream: verify on-device buffer activates, Back 30s rewinds, Go live snaps back.
+            val iceStation = station(server).copy(
+                name = "Icecast Test",
+                streamUrl = "http://127.0.0.1:${server.port}/icecast",
+            )
+            browser.setMediaItem(iceStation.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            awaitPlaying(browser)
+
+            withTimeout(10_000) {
+                while (!browser.sessionExtras.getBoolean(SessionKeys.EXTRA_TIMESHIFT_ACTIVE, false) ||
+                    browser.sessionExtras.getLong(SessionKeys.EXTRA_TIMESHIFT_BUFFERED_MS, 0L) < 2_000L
+                ) {
+                    delay(100)
+                }
+            }
+            val backRes = browser.sendCustomCommand(
+                SessionCommand(SessionKeys.CMD_TIMESHIFT_SEEK_BACK, Bundle.EMPTY),
+                Bundle().apply { putLong(SessionKeys.ARG_DELTA_MS, 30_000L) },
+            ).await()
+            assertEquals(SessionResult.RESULT_SUCCESS, backRes.resultCode)
+            withTimeout(5_000) {
+                while (browser.sessionExtras.getLong(SessionKeys.EXTRA_TIMESHIFT_BEHIND_MS, 0L) < 1_000L) {
+                    delay(50)
+                }
+            }
+            val goLiveRes = browser.sendCustomCommand(
+                SessionCommand(SessionKeys.CMD_TIMESHIFT_GO_LIVE, Bundle.EMPTY),
+                Bundle.EMPTY,
+            ).await()
+            assertEquals(SessionResult.RESULT_SUCCESS, goLiveRes.resultCode)
+            withTimeout(5_000) {
+                while (browser.sessionExtras.getLong(SessionKeys.EXTRA_TIMESHIFT_BEHIND_MS, 999L) != 0L) {
+                    delay(50)
+                }
+            }
+
+            // 2. Custom station logo updates in-place without stopping live playback.
+            val customLogo = "http://127.0.0.1:${server.port}/custom-logo.png"
+            val logoRes = browser.sendCustomCommand(
+                SessionCommand(SessionKeys.CMD_UPDATE_STATION_LOGO, Bundle.EMPTY),
+                Bundle().apply {
+                    putString(SessionKeys.ARG_STATION_ID, iceStation.id)
+                    putString(SessionKeys.ARG_CUSTOM_LOGO_URL, customLogo)
+                },
+            ).await()
+            assertEquals(SessionResult.RESULT_SUCCESS, logoRes.resultCode)
+            withTimeout(5_000) {
+                while (browser.currentMediaItem?.mediaMetadata?.artworkUri?.toString() != customLogo) {
+                    delay(50)
+                }
+            }
+            assertTrue(browser.playWhenReady)
+
+            // 3. Shoutcast progressive stream: verify on-device buffer activates & live pause + resume tracks drift.
+            val shoutStation = station(server).copy(
+                name = "Shoutcast Test",
+                streamUrl = "http://127.0.0.1:${server.port}/shoutcast",
+            )
+            browser.setMediaItem(shoutStation.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            awaitPlaying(browser)
+            withTimeout(10_000) {
+                while (!browser.sessionExtras.getBoolean(SessionKeys.EXTRA_TIMESHIFT_ACTIVE, false) ||
+                    browser.sessionExtras.getLong(SessionKeys.EXTRA_TIMESHIFT_BUFFERED_MS, 0L) < 2_000L
+                ) {
+                    delay(100)
+                }
+            }
+            browser.pause()
+            delay(1_200)
+            browser.play()
+            awaitPlaying(browser)
+            withTimeout(5_000) {
+                while (browser.sessionExtras.getLong(SessionKeys.EXTRA_TIMESHIFT_BEHIND_MS, 0L) < 1_000L) {
+                    delay(50)
+                }
+            }
+            browser.sendCustomCommand(
+                SessionCommand(SessionKeys.CMD_TIMESHIFT_GO_LIVE, Bundle.EMPTY),
+                Bundle.EMPTY,
+            ).await()
+        }
+    }
+
+    @Test
+    fun multiCollectionStationAppearsInEveryAndroidAutoPlaylist() = withBrowser { browser ->
+        withServer { server ->
+            val st = station(server).copy(name = "Dual Collection Radio")
+            val g1 = "Morning-${UUID.randomUUID().toString().take(6)}"
+            val g2 = "Evening-${UUID.randomUUID().toString().take(6)}"
+            try {
+                app.container.stations.setStationGroups(st, listOf(g1, g2))
+                val pl1 = browser.getChildren(MediaIds.playlist(g1), 0, 20, null).await().value.orEmpty()
+                val pl2 = browser.getChildren(MediaIds.playlist(g2), 0, 20, null).await().value.orEmpty()
+                assertTrue(pl1.any { MediaIds.stationId(it.mediaId) == st.id })
+                assertTrue(pl2.any { MediaIds.stationId(it.mediaId) == st.id })
+            } finally {
+                app.container.stations.setFavorite(st, false)
+                app.container.stations.deleteGroup(g1)
+                app.container.stations.deleteGroup(g2)
+            }
+        }
+    }
+
+    @Test
+    fun podcastArtworkReplacesRadioArtworkInPlatformSession() = withBrowser { browser ->
+        withServer { server ->
+            fun cover(color: Int): ByteArray {
+                val bitmap = createBitmap(24, 24)
+                return try {
+                    bitmap.eraseColor(color)
+                    ByteArrayOutputStream().use { output ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                        output.toByteArray()
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+
+            val audio = wav(seconds = 20)
+            val radioArt = cover(Color.RED)
+            val podcastArt = cover(Color.BLUE)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/station.png" -> MockResponse().setBody(Buffer().write(radioArt))
+                    "/episode.png" -> MockResponse()
+                        .setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS)
+                        .setBody(Buffer().write(podcastArt))
+                    else -> audioResponse(audio)
+                }
+            }
+            val baseUrl = "http://127.0.0.1:${server.port}"
+            val station = station(server).copy(faviconUrl = "$baseUrl/station.png")
+            val episode = PodcastEpisodePlayback(
+                feedUrl = "$baseUrl/podcast.xml",
+                episodeId = UUID.randomUUID().toString(),
+                title = "Podcast artwork transition",
+                showTitle = "Nipper Test Cast",
+                audioUrl = "$baseUrl/episode.wav",
+                artworkUrl = "$baseUrl/episode.png",
+            )
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val manager = checkNotNull(app.getSystemService<MediaSessionManager>())
+            fun artworkColor(): Int? {
+                automation.adoptShellPermissionIdentity("android.permission.MEDIA_CONTENT_CONTROL")
+                return try {
+                    val metadata = manager.getActiveSessions(null)
+                        .firstOrNull { it.packageName == app.packageName }
+                        ?.metadata
+                    val bitmap = metadata?.getBitmap(PlatformMediaMetadata.METADATA_KEY_ART)
+                        ?: metadata?.getBitmap(PlatformMediaMetadata.METADATA_KEY_ALBUM_ART)
+                    bitmap?.getPixel(bitmap.width / 2, bitmap.height / 2)
+                } finally {
+                    automation.dropShellPermissionIdentity()
+                }
+            }
+
+            browser.setMediaItem(station.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            withTimeout(5_000) { while (artworkColor() != Color.RED) delay(25) }
+
+            browser.setMediaItem(episode.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            withTimeout(1_500) {
+                while (browser.mediaMetadata.artworkUri != ArtworkContentProvider.defaultLogoUri()) delay(25)
+            }
+            withTimeout(5_000) { while (artworkColor() != Color.BLUE) delay(25) }
+            assertEquals(episode.artworkUrl, browser.mediaMetadata.artworkUri?.toString())
+        }
+    }
+
+    @Test
+    fun podcastPlaybackStreamsSeeksPersistsAndResumesAfterRestartThenRadioRegressesCleanly() = withBrowser { browser ->
+        withServer { server ->
+            val audio = wav(seconds = 30)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = audioResponse(audio)
+            }
+            val feedUrl = "http://127.0.0.1:${server.port}/podcast.xml"
+            val episode = PodcastEpisodePlayback(
+                feedUrl = feedUrl,
+                episodeId = "ep-resume-${UUID.randomUUID().toString().take(6)}",
+                title = "Episode One: Deep Dive",
+                showTitle = "Nipper Test Cast",
+                author = "Host",
+                audioUrl = "http://127.0.0.1:${server.port}/ep1.wav",
+                artworkUrl = "http://127.0.0.1:${server.port}/art.png",
+                durationMs = 30_000L,
+            )
+
+            // 1. Start podcast episode, verify lock-screen/notification metadata & seek controls, and omit radio heart.
+            browser.setMediaItem(episode.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            awaitPlaying(browser)
+
+            assertEquals(
+                androidx.media3.common.MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE,
+                browser.currentMediaItem?.mediaMetadata?.mediaType,
+            )
+            assertEquals("Episode One: Deep Dive", browser.currentMediaItem?.mediaMetadata?.title?.toString())
+            assertEquals("Nipper Test Cast", browser.currentMediaItem?.mediaMetadata?.albumTitle?.toString())
+            assertTrue(browser.isCommandAvailable(androidx.media3.common.Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
+            assertTrue(browser.mediaButtonPreferences.none {
+                it.icon == CommandButton.ICON_HEART_FILLED || it.icon == CommandButton.ICON_HEART_UNFILLED
+            })
+
+            // 2. Seek to 12 seconds, change speed to 1.5x, pause so progress saves to Room.
+            browser.setPlaybackSpeed(1.5f)
+            browser.seekTo(12_000L)
+            withTimeout(5_000) {
+                while (browser.currentPosition < 11_000L) delay(50)
+            }
+            browser.pause()
+            withTimeout(5_000) {
+                while ((app.container.podcasts.getProgress(feedUrl, episode.episodeId)?.positionMs ?: 0L) < 11_000L) {
+                    delay(50)
+                }
+            }
+
+            // 3. Simulate app restart by clearing media items and re-playing with default C.TIME_UNSET.
+            browser.clearMediaItems()
+            withTimeout(5_000) { while (browser.currentMediaItem != null) delay(25) }
+
+            browser.setMediaItem(episode.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            awaitPlaying(browser)
+            assertTrue(
+                "Expected podcast to resume near 12s after restart, got ${browser.currentPosition}ms",
+                browser.currentPosition >= 10_000L,
+            )
+
+            // 4. Regression: switch back to live radio -> playback speed resets to 1.0x and radio plays cleanly.
+            val radioStation = station(server).copy(name = "Regression Radio")
+            browser.setMediaItem(radioStation.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            awaitPlaying(browser)
+            assertEquals(1.0f, browser.playbackParameters.speed, 0.01f)
+            assertEquals(MediaIds.station(radioStation.id), browser.currentMediaItem?.mediaId)
         }
     }
 

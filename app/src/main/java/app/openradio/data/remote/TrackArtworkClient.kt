@@ -47,7 +47,7 @@ class TrackArtworkClient(
         val request = Request.Builder().url(url).header("User-Agent", RadioBrowserClient.USER_AGENT).build()
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code}")
-            val body = response.body?.string().orEmpty()
+            val body = response.body.string()
             val results = json.decodeFromString(SearchResponse.serializer(), body).results
             val candidates = results.mapNotNull { r ->
                 val art = r.artworkUrl100 ?: return@mapNotNull null

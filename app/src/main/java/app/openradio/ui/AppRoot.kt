@@ -23,9 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Podcasts
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -57,6 +59,8 @@ import app.openradio.ui.components.TrackCover
 import app.openradio.ui.explore.ExploreScreen
 import app.openradio.ui.favorites.FavoritesScreen
 import app.openradio.ui.nowplaying.NowPlayingScreen
+import app.openradio.ui.podcasts.PodcastArtwork
+import app.openradio.ui.podcasts.PodcastsScreen
 import app.openradio.ui.settings.AboutScreen
 import app.openradio.ui.settings.SettingsScreen
 import app.openradio.ui.nowplaying.SleepTimerScreen
@@ -93,9 +97,10 @@ fun AppRoot(vm: AppViewModel) {
             vm.sleepTimerOpened()
         }
     }
-    Surface(Modifier.fillMaxSize().systemBarsPadding(), color = MaterialTheme.colorScheme.background) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         NavHost(
             navController = nav, startDestination = Routes.HOME,
+            modifier = Modifier.systemBarsPadding(),
             enterTransition = { androidx.compose.animation.fadeIn() },
             exitTransition = { androidx.compose.animation.fadeOut() },
         ) {
@@ -144,7 +149,7 @@ private fun HomeScreen(vm: AppViewModel, onOpenNowPlaying: () -> Unit, onOpenSet
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    if (!twoPane && ui.station != null) {
+                    if (!twoPane && ui.hasActiveMedia) {
                         MiniPlayer(vm, onOpenNowPlaying)
                         Spacer(Modifier.height(10.dp))
                     }
@@ -152,8 +157,8 @@ private fun HomeScreen(vm: AppViewModel, onOpenNowPlaying: () -> Unit, onOpenSet
                         modifier = Modifier
                             .fillMaxWidth()
                             .neuRaised(shape = RoundedCornerShape(26.dp), elevation = 6.dp)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         NeuNavTab(
                             selected = tab == 0,
@@ -169,23 +174,30 @@ private fun HomeScreen(vm: AppViewModel, onOpenNowPlaying: () -> Unit, onOpenSet
                             onClick = { tab = 1 },
                             modifier = Modifier.weight(1f),
                         )
+                        NeuNavTab(
+                            selected = tab == 2,
+                            label = "Podcasts",
+                            icon = if (tab == 2) Icons.Filled.Podcasts else Icons.Outlined.Podcasts,
+                            onClick = { tab = 2 },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             },
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding)) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (tab == 0) {
-                        ExploreScreen(vm, ui.station?.id, onOpenSettings, openPlayer)
-                    } else {
-                        FavoritesScreen(vm, ui.station?.id, openPlayer)
+                    when (tab) {
+                        0 -> ExploreScreen(vm, ui.station?.id, onOpenSettings, onOpenNowPlaying = openPlayer)
+                        1 -> FavoritesScreen(vm, ui.station?.id, onOpenNowPlaying = openPlayer)
+                        else -> PodcastsScreen(vm, onOpenSettings, openPlayer)
                     }
                 }
                 if (twoPane) {
                     VerticalDivider()
                     Box(Modifier.weight(0.9f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        if (ui.station == null) {
-                            Text("Choose a station to start listening")
+                        if (!ui.hasActiveMedia) {
+                            Text("Choose a station or podcast to start listening")
                         } else {
                             NowPlayingScreen(vm, onClose = null)
                         }
@@ -217,17 +229,19 @@ private fun NeuNavTab(
                 },
             )
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 16.dp),
+            .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -235,7 +249,9 @@ private fun NeuNavTab(
 @Composable
 private fun MiniPlayer(vm: AppViewModel, onClick: () -> Unit) {
     val ui by vm.playback.state.collectAsState()
-    val station = ui.station ?: return
+    val station = ui.station
+    val podcast = ui.podcastEpisode
+    if (station == null && podcast == null) return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(ui.sleepEndsAtMs) {
         while (ui.sleepEndsAtMs > 0) { now = System.currentTimeMillis(); delay(1_000) }
@@ -249,7 +265,7 @@ private fun MiniPlayer(vm: AppViewModel, onClick: () -> Unit) {
         null
     }
     val statusText = if (ui.wifiOnlyBlocked) "Wi-Fi only" else when (ui.status) {
-        PlaybackStatus.Live -> "Live"
+        PlaybackStatus.Live -> if (podcast != null) "Playing" else "Live"
         PlaybackStatus.Buffering -> "Buffering"
         PlaybackStatus.Reconnecting -> "Reconnecting"
         PlaybackStatus.Paused -> "Paused"
@@ -268,15 +284,21 @@ private fun MiniPlayer(vm: AppViewModel, onClick: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TrackCover(station, ui.trackArtworkUrl, Modifier.size(46.dp))
+        if (podcast != null) {
+            PodcastArtwork(podcast.artworkUrl, 46.dp)
+        } else if (station != null) {
+            TrackCover(station, ui.trackArtworkUrl, Modifier.size(46.dp))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(station.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // While live, the song on air is more useful than the station's location.
-            val sub = if (ui.trackTitle != null && ui.status == PlaybackStatus.Live) {
+            val primaryTitle = podcast?.title ?: station?.name.orEmpty()
+            Text(primaryTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = if (podcast != null) {
+                listOfNotNull(podcast.showTitle, statusText.takeIf { it.isNotEmpty() }).joinToString(" • ")
+            } else if (ui.trackTitle != null && ui.status == PlaybackStatus.Live) {
                 ui.trackTitle.orEmpty()
             } else {
-                listOfNotNull(station.state ?: station.country, statusText.takeIf { it.isNotEmpty() }).joinToString(" • ")
+                listOfNotNull(station?.state ?: station?.country, statusText.takeIf { it.isNotEmpty() }).joinToString(" • ")
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

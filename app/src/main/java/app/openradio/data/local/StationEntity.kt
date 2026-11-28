@@ -3,6 +3,7 @@ package app.openradio.data.local
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -40,10 +41,25 @@ data class StationEntity(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val isCustom: Boolean = false,
+    /** Legacy single-collection column kept for backwards compatibility; source of truth is `station_groups`. */
     val groupName: String? = null,
     val failedLastAttempt: Boolean = false,
     /** Per-station loudness offset in whole dB (see VolumeTrim). */
     val volumeTrimDb: Int = 0,
+    /** Optional user-supplied custom logo URL or local `file://` URI. */
+    val customLogoUrl: String? = null,
+)
+
+/** Many-to-many membership join table linking a station to one or more Collections. */
+@Entity(
+    tableName = "station_groups",
+    primaryKeys = ["stationId", "groupName"],
+    indices = [Index("groupName")],
+)
+data class StationGroupEntity(
+    val stationId: String,
+    val groupName: String,
+    val addedAt: Long = 0L,
 )
 
 /** Per-station, per-URL outcome history used to avoid URLs that just failed. */
@@ -88,9 +104,24 @@ fun StationEntity.toStation() = Station(
     countryCode = countryCode, state = state, tags = tags.split(',').filter { it.isNotBlank() },
     codec = codec, bitrate = bitrate, isHls = isHls,
     latitude = latitude, longitude = longitude, isCustom = isCustom,
+    customLogoUrl = customLogoUrl,
 )
 
-fun StationEntity.toSaved() = SavedStation(toStation(), isFavorite, pinnedOrder, lastPlayedAt, groupName, failedLastAttempt)
+fun StationEntity.toSaved(groups: List<String>? = null): SavedStation {
+    val resolved = (groups ?: listOfNotNull(groupName))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+    return SavedStation(
+        station = toStation(),
+        isFavorite = isFavorite,
+        pinnedOrder = pinnedOrder,
+        lastPlayedAt = lastPlayedAt,
+        groupName = resolved.firstOrNull(),
+        failedLastAttempt = failedLastAttempt,
+        groupNames = resolved,
+    )
+}
 
 fun Station.toEntity(existing: StationEntity? = null) = StationEntity(
     id = id, name = name, streamUrl = streamUrl, faviconUrl = faviconUrl, country = country,
@@ -106,6 +137,7 @@ fun Station.toEntity(existing: StationEntity? = null) = StationEntity(
     groupName = existing?.groupName,
     failedLastAttempt = existing?.failedLastAttempt ?: false,
     volumeTrimDb = existing?.volumeTrimDb ?: 0,
+    customLogoUrl = customLogoUrl ?: existing?.customLogoUrl,
 )
 
 @Dao
@@ -152,11 +184,40 @@ interface StationDao {
     @Query("UPDATE stations SET streamUrl = :url WHERE id = :id")
     suspend fun updateStreamUrl(id: String, url: String)
 
+    @Query("UPDATE stations SET customLogoUrl = :logoUrl WHERE id = :id")
+    suspend fun setCustomLogo(id: String, logoUrl: String?)
+
     @Query("UPDATE stations SET groupName = :groupName WHERE id = :id")
     suspend fun setGroup(id: String, groupName: String?)
 
     @Query("UPDATE stations SET groupName = NULL WHERE groupName = :groupName")
     suspend fun clearGroupFromStations(groupName: String)
+
+    // ---- Many-to-many station_groups join table ---------------------------------------------
+
+    @Query("SELECT * FROM station_groups ORDER BY addedAt ASC")
+    fun observeStationGroups(): Flow<List<StationGroupEntity>>
+
+    @Query("SELECT * FROM station_groups ORDER BY addedAt ASC")
+    suspend fun allStationGroups(): List<StationGroupEntity>
+
+    @Query("SELECT groupName FROM station_groups WHERE stationId = :stationId ORDER BY addedAt ASC")
+    suspend fun stationGroupsFor(stationId: String): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertStationGroup(entry: StationGroupEntity)
+
+    @Query("DELETE FROM station_groups WHERE stationId = :stationId AND groupName = :groupName")
+    suspend fun deleteStationGroup(stationId: String, groupName: String)
+
+    @Query("DELETE FROM station_groups WHERE stationId = :stationId")
+    suspend fun clearStationGroups(stationId: String)
+
+    @Query("DELETE FROM station_groups WHERE groupName = :groupName")
+    suspend fun deleteGroupLinks(groupName: String)
+
+    @Query("DELETE FROM station_groups")
+    suspend fun deleteAllStationGroups()
 
     @Query("SELECT name FROM favorite_groups ORDER BY createdAt ASC")
     fun observeGroupNames(): Flow<List<String>>
@@ -190,7 +251,7 @@ interface StationDao {
 
     @Query(
         "DELETE FROM stations WHERE isFavorite = 0 AND lastPlayedAt IS NULL AND failedLastAttempt = 0 " +
-            "AND volumeTrimDb = 0",
+            "AND volumeTrimDb = 0 AND customLogoUrl IS NULL",
     )
     suspend fun deleteOrphans()
 
@@ -245,12 +306,22 @@ interface StationDao {
 }
 
 @Database(
-    entities = [StationEntity::class, FavoriteGroupEntity::class, OnAirEntity::class, StreamHealthEntity::class],
-    version = 5,
+    entities = [
+        StationEntity::class,
+        StationGroupEntity::class,
+        FavoriteGroupEntity::class,
+        OnAirEntity::class,
+        StreamHealthEntity::class,
+        PodcastShowEntity::class,
+        PodcastFeedAliasEntity::class,
+        PodcastEpisodeProgressEntity::class,
+    ],
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun stations(): StationDao
+    abstract fun podcasts(): PodcastDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -298,6 +369,73 @@ abstract class AppDatabase : RoomDatabase() {
                         "lastFailureAt INTEGER, " +
                         "failureCount INTEGER NOT NULL, " +
                         "PRIMARY KEY(stationId, url))",
+                )
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1. Custom station logo column
+                db.execSQL("ALTER TABLE stations ADD COLUMN customLogoUrl TEXT")
+
+                // 2. Many-to-many station <-> collection join table + migrate legacy groupName
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS station_groups (" +
+                        "stationId TEXT NOT NULL, " +
+                        "groupName TEXT NOT NULL, " +
+                        "addedAt INTEGER NOT NULL, " +
+                        "PRIMARY KEY(stationId, groupName))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_station_groups_groupName ON station_groups(groupName)")
+                db.execSQL(
+                    "INSERT OR IGNORE INTO station_groups (stationId, groupName, addedAt) " +
+                        "SELECT id, TRIM(groupName), COALESCE(favoritedAt, 0) FROM stations " +
+                        "WHERE isFavorite = 1 AND groupName IS NOT NULL AND TRIM(groupName) != ''",
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO favorite_groups (name, createdAt) " +
+                        "SELECT DISTINCT TRIM(groupName), COALESCE(favoritedAt, 0) FROM stations " +
+                        "WHERE isFavorite = 1 AND groupName IS NOT NULL AND TRIM(groupName) != ''",
+                )
+
+                // 3. Podcasts: followed shows, redirect/duplicate aliases, and episode progress
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS podcast_shows (" +
+                        "feedUrl TEXT NOT NULL PRIMARY KEY, " +
+                        "title TEXT NOT NULL, " +
+                        "author TEXT, " +
+                        "description TEXT, " +
+                        "artworkUrl TEXT, " +
+                        "websiteUrl TEXT, " +
+                        "followedAt INTEGER NOT NULL, " +
+                        "lastRefreshedAt INTEGER)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS podcast_feed_aliases (" +
+                        "aliasKey TEXT NOT NULL PRIMARY KEY, " +
+                        "canonicalFeedUrl TEXT NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_podcast_feed_aliases_canonicalFeedUrl " +
+                        "ON podcast_feed_aliases(canonicalFeedUrl)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS podcast_episode_progress (" +
+                        "feedUrl TEXT NOT NULL, " +
+                        "episodeId TEXT NOT NULL, " +
+                        "title TEXT NOT NULL, " +
+                        "showTitle TEXT NOT NULL, " +
+                        "audioUrl TEXT NOT NULL, " +
+                        "artworkUrl TEXT, " +
+                        "positionMs INTEGER NOT NULL, " +
+                        "durationMs INTEGER NOT NULL, " +
+                        "completed INTEGER NOT NULL, " +
+                        "lastPlayedAt INTEGER NOT NULL, " +
+                        "PRIMARY KEY(feedUrl, episodeId))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_podcast_episode_progress_lastPlayedAt " +
+                        "ON podcast_episode_progress(lastPlayedAt)",
                 )
             }
         }

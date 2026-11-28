@@ -81,6 +81,7 @@ object CustomStreamBuilder {
         name: String,
         rawUrl: String,
         id: String = "custom:${UUID.randomUUID()}",
+        customLogoUrl: String? = null,
     ): Station? {
         val cleanName = name.trim()
         val cleanUrl = rawUrl.trim()
@@ -95,6 +96,7 @@ object CustomStreamBuilder {
             codec = if (hls) "HLS" else null,
             isHls = hls,
             isCustom = true,
+            customLogoUrl = customLogoUrl?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 }
@@ -148,6 +150,9 @@ data class BackupStationRecord(
     val name: String,
     val streamUrl: String,
     val faviconUrl: String? = null,
+    val customLogoUrl: String? = null,
+    /** Base64 data URI (e.g. `data:image/png;base64,...`) when a custom logo was picked from device storage. */
+    val customLogoData: String? = null,
     val country: String? = null,
     val countryCode: String? = null,
     val state: String? = null,
@@ -162,57 +167,80 @@ data class BackupStationRecord(
     val pinnedOrder: Int? = null,
     val lastPlayedAt: Long? = null,
     val groupName: String? = null,
+    val groupNames: List<String> = emptyList(),
 ) {
-    fun toSavedStation(): SavedStation = SavedStation(
-        station = Station(
-            id = id,
-            name = name,
-            streamUrl = streamUrl,
-            faviconUrl = faviconUrl,
-            country = country,
-            countryCode = countryCode,
-            state = state,
-            tags = tags,
-            codec = codec,
-            bitrate = bitrate,
-            isHls = isHls,
-            latitude = latitude,
-            longitude = longitude,
-            isCustom = isCustom,
-        ),
-        isFavorite = isFavorite,
-        pinnedOrder = pinnedOrder,
-        lastPlayedAt = lastPlayedAt,
-        groupName = groupName,
-    )
+    /** All collections carried by this record (supports both legacy [groupName] and multi-collection [groupNames]). */
+    fun resolvedCollections(): List<String> =
+        (groupNames + listOfNotNull(groupName))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+
+    fun toSavedStation(resolvedCustomLogoUrl: String? = customLogoUrl): SavedStation {
+        val collections = resolvedCollections()
+        return SavedStation(
+            station = Station(
+                id = id,
+                name = name,
+                streamUrl = streamUrl,
+                faviconUrl = faviconUrl,
+                customLogoUrl = resolvedCustomLogoUrl,
+                country = country,
+                countryCode = countryCode,
+                state = state,
+                tags = tags,
+                codec = codec,
+                bitrate = bitrate,
+                isHls = isHls,
+                latitude = latitude,
+                longitude = longitude,
+                isCustom = isCustom,
+            ),
+            isFavorite = isFavorite,
+            pinnedOrder = pinnedOrder,
+            lastPlayedAt = lastPlayedAt,
+            groupName = collections.firstOrNull(),
+            groupNames = collections,
+        )
+    }
 
     companion object {
-        fun fromSaved(saved: SavedStation) = BackupStationRecord(
-            id = saved.station.id,
-            name = saved.station.name,
-            streamUrl = saved.station.streamUrl,
-            faviconUrl = saved.station.faviconUrl,
-            country = saved.station.country,
-            countryCode = saved.station.countryCode,
-            state = saved.station.state,
-            tags = saved.station.tags,
-            codec = saved.station.codec,
-            bitrate = saved.station.bitrate,
-            isHls = saved.station.isHls,
-            latitude = saved.station.latitude,
-            longitude = saved.station.longitude,
-            isCustom = saved.station.isCustom,
-            isFavorite = saved.isFavorite,
-            pinnedOrder = saved.pinnedOrder,
-            lastPlayedAt = saved.lastPlayedAt,
-            groupName = saved.groupName,
-        )
+        fun fromSaved(
+            saved: SavedStation,
+            customLogoUrl: String? = saved.station.customLogoUrl,
+            customLogoData: String? = null,
+        ): BackupStationRecord {
+            val collections = saved.collections
+            return BackupStationRecord(
+                id = saved.station.id,
+                name = saved.station.name,
+                streamUrl = saved.station.streamUrl,
+                faviconUrl = saved.station.faviconUrl,
+                customLogoUrl = customLogoUrl,
+                customLogoData = customLogoData,
+                country = saved.station.country,
+                countryCode = saved.station.countryCode,
+                state = saved.station.state,
+                tags = saved.station.tags,
+                codec = saved.station.codec,
+                bitrate = saved.station.bitrate,
+                isHls = saved.station.isHls,
+                latitude = saved.station.latitude,
+                longitude = saved.station.longitude,
+                isCustom = saved.station.isCustom,
+                isFavorite = saved.isFavorite,
+                pinnedOrder = saved.pinnedOrder,
+                lastPlayedAt = saved.lastPlayedAt,
+                groupName = collections.firstOrNull(),
+                groupNames = collections,
+            )
+        }
     }
 }
 
 @Serializable
 data class BackupPayload(
-    val version: Int = 1,
+    val version: Int = 2,
     val exportedAtMs: Long = 0L,
     val themeMode: String = ThemeMode.System.name,
     val darkStyle: String = DarkStyle.Obsidian.name,
@@ -233,6 +261,7 @@ data class BackupPreviewSummary(
     val presetCount: Int,
     val customStreamCount: Int,
     val appearanceSummary: String,
+    val customLogoCount: Int = 0,
 )
 
 object BackupCodec {
@@ -249,11 +278,12 @@ object BackupCodec {
     fun summarize(payload: BackupPayload): BackupPreviewSummary {
         val favs = payload.stations.count { it.isFavorite }
         val allGroups = (
-            payload.groups +
-                payload.stations.mapNotNull { it.groupName?.takeIf { g -> g.isNotBlank() } }
-            ).distinct()
+            payload.groups.map { it.trim() }.filter { it.isNotEmpty() } +
+                payload.stations.flatMap { it.resolvedCollections() }
+            ).distinctBy { it.lowercase() }
         val presets = payload.stations.count { it.pinnedOrder != null }
         val custom = payload.stations.count { it.isCustom }
+        val logos = payload.stations.count { !it.customLogoUrl.isNullOrBlank() || !it.customLogoData.isNullOrBlank() }
         val prefs = payload.toAppearancePrefs()
         return BackupPreviewSummary(
             favoriteCount = favs,
@@ -261,6 +291,7 @@ object BackupCodec {
             presetCount = presets,
             customStreamCount = custom,
             appearanceSummary = "${prefs.themeMode.label} • ${prefs.darkStyle.label} • ${prefs.accent.label}",
+            customLogoCount = logos,
         )
     }
 }

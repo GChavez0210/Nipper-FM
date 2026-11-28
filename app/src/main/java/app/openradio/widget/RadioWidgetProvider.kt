@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import app.openradio.MainActivity
 import app.openradio.R
 import app.openradio.RadioApp
@@ -43,9 +44,9 @@ class RadioWidgetProvider : AppWidgetProvider() {
     ) = updateAllWidgets(context)
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        val editor = widgetPreferences(context).edit()
-        appWidgetIds.forEach { editor.remove(it.toString()) }
-        editor.apply()
+        widgetPreferences(context).edit {
+            appWidgetIds.forEach { remove(it.toString()) }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -99,7 +100,7 @@ class RadioWidgetProvider : AppWidgetProvider() {
 
         internal fun savePresets(context: Context, widgetId: Int, stations: List<Station>?) {
             val json = stations?.let { Json.encodeToString(it.take(3)) }
-            widgetPreferences(context).edit().putString(widgetId.toString(), json).apply()
+            widgetPreferences(context).edit { putString(widgetId.toString(), json) }
         }
 
         fun updateAllWidgets(

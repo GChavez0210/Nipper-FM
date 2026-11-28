@@ -1,6 +1,5 @@
 package app.openradio.ui.settings
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,10 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.openradio.R
+import app.openradio.ui.components.NipperLogo
 
 @Composable
 internal fun AboutScreen(onBack: () -> Unit) {
@@ -42,8 +40,7 @@ internal fun AboutScreen(onBack: () -> Unit) {
             }
             Text("About", style = MaterialTheme.typography.headlineMedium)
         }
-        Image(
-            painter = painterResource(R.drawable.nipper_fm_logo),
+        NipperLogo(
             contentDescription = "Nipper FM logo",
             modifier = Modifier.size(180.dp),
         )

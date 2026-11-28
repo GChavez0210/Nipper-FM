@@ -112,6 +112,79 @@ class Phase1DomainTest {
         assertEquals("Commute", decoded.stations.first().toSavedStation().groupName)
     }
 
+    @Test fun backupCodecRoundTripsMultiCollectionsCustomLogosAndLegacyV1() {
+        val multi = SavedStation(
+            station = Station(
+                id = "s-multi",
+                name = "KEXP",
+                streamUrl = "https://kexp.example/stream",
+                faviconUrl = null,
+                customLogoUrl = "https://cdn.example/kexp-logo.png",
+            ),
+            isFavorite = true,
+            pinnedOrder = 0,
+            lastPlayedAt = 2000L,
+            groupName = "Commute",
+            groupNames = listOf("Commute", "Late Night", "Weekend"),
+        )
+        val embeddedLogoRecord = BackupStationRecord.fromSaved(
+            SavedStation(
+                station = Station("s-local", "Local FM", "https://local.example/stream"),
+                isFavorite = true,
+                pinnedOrder = null,
+                lastPlayedAt = null,
+                groupNames = listOf("Morning", "Work"),
+            ),
+            customLogoUrl = null,
+            customLogoData = "data:image/png;base64,iVBORw0KGgo=",
+        )
+        val payload = BackupPayload(
+            exportedAtMs = 999L,
+            themeMode = ThemeMode.Light.name,
+            darkStyle = DarkStyle.Obsidian.name,
+            accent = Accent.Amber.name,
+            groups = listOf("Commute", "Late Night", "Weekend", "Morning", "Work"),
+            stations = listOf(
+                BackupStationRecord.fromSaved(multi, customLogoUrl = "https://cdn.example/kexp-logo.png"),
+                embeddedLogoRecord,
+            ),
+        )
+
+        val decoded = BackupCodec.decode(BackupCodec.encode(payload))
+        val summary = BackupCodec.summarize(decoded)
+        assertEquals(2, summary.favoriteCount)
+        assertEquals(5, summary.groupCount)
+        assertEquals(2, summary.customLogoCount)
+        assertEquals(listOf("Commute", "Late Night", "Weekend"), decoded.stations[0].resolvedCollections())
+        assertEquals("https://cdn.example/kexp-logo.png", decoded.stations[0].customLogoUrl)
+        assertEquals("data:image/png;base64,iVBORw0KGgo=", decoded.stations[1].customLogoData)
+
+        // Legacy v1 JSON with only single groupName still decodes cleanly into resolvedCollections()
+        val legacyJson = """
+            {
+              "version": 1,
+              "exportedAtMs": 100,
+              "stations": [
+                {"id":"old1","name":"Old","streamUrl":"https://old.example/s","isFavorite":true,"groupName":"Jazz"}
+              ]
+            }
+        """.trimIndent()
+        val legacyDecoded = BackupCodec.decode(legacyJson)
+        assertEquals(listOf("Jazz"), legacyDecoded.stations.single().resolvedCollections())
+        assertEquals(1, BackupCodec.summarize(legacyDecoded).groupCount)
+    }
+
+    @Test fun effectiveLogoUrlPrefersCustomLogoOverDirectoryFavicon() {
+        val noLogo = Station("1", "No Logo", "https://a.example/s")
+        assertNull(noLogo.effectiveLogoUrl)
+
+        val dirOnly = noLogo.copy(faviconUrl = "https://dir.example/logo.png")
+        assertEquals("https://dir.example/logo.png", dirOnly.effectiveLogoUrl)
+
+        val customOverrides = dirOnly.copy(customLogoUrl = "https://custom.example/mine.png")
+        assertEquals("https://custom.example/mine.png", customOverrides.effectiveLogoUrl)
+    }
+
     @Test fun coordinatesValidationAndOnAirCopyFormat() {
         assertFalse(Station("1", "No Geo", "u").hasCoordinates)
         assertFalse(Station("2", "Null Island", "u", latitude = 0.0, longitude = 0.0).hasCoordinates)

@@ -47,7 +47,7 @@ class WidgetSetupActivity : ComponentActivity() {
             val favorites by container.stations.favorites.collectAsState(initial = emptyList())
             val recents by container.stations.recents.collectAsState(initial = emptyList())
             var selected by rememberSaveable {
-                mutableStateOf(ArrayList(existing.map { it.id }))
+                mutableStateOf<List<String>>(ArrayList(existing.map { it.id }))
             }
             val candidates = ((favorites + recents).map { it.station } + existing).distinctBy { it.id }
             NipperFmTheme(appearance) {

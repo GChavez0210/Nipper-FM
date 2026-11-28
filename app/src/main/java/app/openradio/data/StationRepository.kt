@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import app.openradio.data.local.AppDatabase
 import app.openradio.data.local.FavoriteGroupEntity
 import app.openradio.data.local.OnAirEntity
+import app.openradio.data.local.StationEntity
+import app.openradio.data.local.StationGroupEntity
 import app.openradio.data.local.StreamHealthEntity
 import app.openradio.data.local.toDomain
 import app.openradio.data.local.toEntity
@@ -27,16 +29,40 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
-/** Local station state (favorites, groups, pins, recents, custom streams, on-air history) on top of Room. */
+/** Local station state (favorites, collections, logos, pins, recents, custom streams, on-air history) on top of Room. */
 class StationRepository(
     private val db: AppDatabase,
     private val directory: StationDirectory,
+    private val logoStorage: StationLogoStorage? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val dao = db.stations()
 
-    val favorites: Flow<List<SavedStation>> = dao.observeFavorites().map { rows -> rows.map { it.toSaved() } }
-    val recents: Flow<List<SavedStation>> = dao.observeRecents(MAX_RECENTS).map { rows -> rows.map { it.toSaved() } }
+    private fun groupMap(links: List<StationGroupEntity>): Map<String, List<String>> =
+        links.groupBy({ it.stationId }, { it.groupName })
+
+    private fun StationEntity.toSavedWith(linksByStation: Map<String, List<String>>): SavedStation {
+        val linked = linksByStation[id].orEmpty()
+        val combined = if (linked.isNotEmpty()) linked else listOfNotNull(groupName)
+        return toSaved(combined)
+    }
+
+    val favorites: Flow<List<SavedStation>> = combine(
+        dao.observeFavorites(),
+        dao.observeStationGroups(),
+    ) { rows, links ->
+        val map = groupMap(links)
+        rows.map { it.toSavedWith(map) }
+    }
+
+    val recents: Flow<List<SavedStation>> = combine(
+        dao.observeRecents(MAX_RECENTS),
+        dao.observeStationGroups(),
+    ) { rows, links ->
+        val map = groupMap(links)
+        rows.map { it.toSavedWith(map) }
+    }
+
     val favoriteIds: Flow<Set<String>> = dao.observeFavoriteIds().map { it.toSet() }
     val failedIds: Flow<Set<String>> = dao.observeFailedIds().map { it.toSet() }
     val onAirHistory: Flow<List<OnAirEntry>> = dao.observeOnAir().map { rows -> rows.map { it.toDomain() } }
@@ -44,13 +70,19 @@ class StationRepository(
     /** Combines starter groups, user-created groups, and any group names assigned to saved favorites. */
     val favoriteGroups: Flow<List<String>> = combine(
         dao.observeGroupNames(),
+        dao.observeStationGroups(),
         dao.observeFavorites(),
-    ) { explicit, favs ->
-        val fromFavs = favs.mapNotNull { it.groupName?.takeIf { g -> g.isNotBlank() } }
-        (FavoriteGroupDefaults.STARTER_GROUPS + explicit + fromFavs).distinct()
+    ) { explicit, links, favs ->
+        val fromLinks = links.map { it.groupName.trim() }.filter { it.isNotEmpty() }
+        val fromFavs = favs.mapNotNull { it.groupName?.trim()?.takeIf { g -> g.isNotEmpty() } }
+        (FavoriteGroupDefaults.STARTER_GROUPS + explicit + fromLinks + fromFavs).distinctBy { it.lowercase() }
     }
 
-    suspend fun favoritesNow(): List<SavedStation> = dao.favorites().map { it.toSaved() }
+    suspend fun favoritesNow(): List<SavedStation> {
+        val map = groupMap(dao.allStationGroups())
+        return dao.favorites().map { it.toSavedWith(map) }
+    }
+
     suspend fun recentsNow(): List<Station> = dao.recents(MAX_RECENTS).map { it.toStation() }
     suspend fun carPresetsNow(): List<Station> = PresetOrdering.carPresets(favoritesNow())
     suspend fun localStation(id: String): Station? = dao.get(id)?.toStation()
@@ -61,19 +93,25 @@ class StationRepository(
         dao.upsert(station.toEntity(dao.get(station.id)))
     }
 
-    suspend fun setFavorite(station: Station, favorite: Boolean, groupName: String? = null) = db.withTransaction {
+    suspend fun setFavorite(station: Station, favorite: Boolean, groupName: String? = null) =
+        setFavorite(station, favorite, listOfNotNull(groupName))
+
+    suspend fun setFavorite(station: Station, favorite: Boolean, groupNames: Collection<String>) = db.withTransaction {
         if (favorite) {
             upsertKeepingFlags(station)
-            dao.markFavorite(station.id, clock())
-            if (groupName != null) {
-                val cleanGroup = groupName.trim().takeIf { it.isNotEmpty() }
-                if (cleanGroup != null) {
-                    dao.insertGroup(FavoriteGroupEntity(cleanGroup, clock()))
-                    dao.setGroup(station.id, cleanGroup)
+            val now = clock()
+            dao.markFavorite(station.id, now)
+            val cleanGroups = groupNames.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+            if (cleanGroups.isNotEmpty()) {
+                cleanGroups.forEach { g ->
+                    dao.insertGroup(FavoriteGroupEntity(g, now))
+                    dao.insertStationGroup(StationGroupEntity(station.id, g, now))
                 }
+                syncLegacyGroupColumn(station.id)
             }
         } else {
             dao.clearFavorite(station.id)
+            dao.clearStationGroups(station.id)
             writePins(PresetOrdering.retainFavorites(currentPins(), dao.favorites().map { it.id }.toSet()))
             dao.deleteOrphans()
         }
@@ -84,7 +122,7 @@ class StationRepository(
         setFavorite(station, !isFav)
     }
 
-    // ---- Favorite Groups (independent of Android Auto presets) ------------------------------
+    // ---- Favorite Collections (many-to-many, independent of Android Auto presets) ----------
 
     suspend fun createGroup(name: String) {
         val clean = name.trim()
@@ -94,25 +132,108 @@ class StationRepository(
     }
 
     suspend fun deleteGroup(name: String) = db.withTransaction {
+        val affected = dao.allStationGroups()
+            .filter { it.groupName.equals(name, ignoreCase = true) }
+            .map { it.stationId }
+            .distinct()
+        dao.deleteGroupLinks(name)
         dao.clearGroupFromStations(name)
         dao.deleteGroup(name)
+        affected.forEach { syncLegacyGroupColumn(it) }
     }
 
+    /** Replaces all collections for [stationId] with [groupName] (or clears all when null). */
     suspend fun setStationGroup(stationId: String, groupName: String?) = db.withTransaction {
         val clean = groupName?.trim()?.takeIf { it.isNotEmpty() }
+        dao.clearStationGroups(stationId)
         if (clean != null) {
-            dao.insertGroup(FavoriteGroupEntity(clean, clock()))
+            val now = clock()
+            dao.insertGroup(FavoriteGroupEntity(clean, now))
+            dao.insertStationGroup(StationGroupEntity(stationId, clean, now))
         }
         dao.setGroup(stationId, clean)
     }
 
+    /** Replaces all collections for [station] with [groupNames] (favoriting the station if needed). */
+    suspend fun setStationGroups(station: Station, groupNames: Collection<String>) = db.withTransaction {
+        val now = clock()
+        val existing = dao.get(station.id)
+        upsertKeepingFlags(station)
+        if (existing?.isFavorite != true) {
+            dao.markFavorite(station.id, now)
+        }
+        val clean = groupNames.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        dao.clearStationGroups(station.id)
+        clean.forEach { g ->
+            dao.insertGroup(FavoriteGroupEntity(g, now))
+            dao.insertStationGroup(StationGroupEntity(station.id, g, now))
+        }
+        dao.setGroup(station.id, clean.firstOrNull())
+    }
+
+    /** Adds or removes [groupName] for [station] without disturbing its other collections. */
+    suspend fun toggleStationGroup(station: Station, groupName: String): Boolean = db.withTransaction {
+        val clean = groupName.trim()
+        if (clean.isEmpty()) return@withTransaction false
+        val now = clock()
+        val existing = dao.get(station.id)
+        upsertKeepingFlags(station)
+        if (existing?.isFavorite != true) {
+            dao.markFavorite(station.id, now)
+        }
+        val current = dao.stationGroupsFor(station.id)
+        val match = current.firstOrNull { it.equals(clean, ignoreCase = true) }
+        val added = if (match != null) {
+            dao.deleteStationGroup(station.id, match)
+            false
+        } else {
+            dao.insertGroup(FavoriteGroupEntity(clean, now))
+            dao.insertStationGroup(StationGroupEntity(station.id, clean, now))
+            true
+        }
+        syncLegacyGroupColumn(station.id)
+        added
+    }
+
+    private suspend fun syncLegacyGroupColumn(stationId: String) {
+        val first = dao.stationGroupsFor(stationId).firstOrNull()
+        dao.setGroup(stationId, first)
+    }
+
+    // ---- Custom Station Logo ----------------------------------------------------------------
+
+    /**
+     * Sets or clears a user-supplied custom logo (HTTP(S) URL or local `file://` URI) for [station].
+     * Returns the updated [Station].
+     */
+    suspend fun setCustomLogo(station: Station, customLogoUrl: String?): Station = db.withTransaction {
+        val clean = customLogoUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val existing = dao.get(station.id)
+        val previous = existing?.customLogoUrl
+        if (previous != null && previous != clean) {
+            logoStorage?.deleteIfManaged(previous)
+        }
+        val updated = station.copy(customLogoUrl = clean)
+        dao.upsert(updated.toEntity(existing).copy(customLogoUrl = clean))
+        if (clean == null) dao.deleteOrphans()
+        updated
+    }
+
     // ---- Custom Stream URLs -----------------------------------------------------------------
 
-    suspend fun saveCustomStream(name: String, url: String, groupName: String? = null): Station? {
-        val station = CustomStreamBuilder.build(name, url) ?: return null
-        setFavorite(station, favorite = true, groupName = groupName)
+    suspend fun saveCustomStream(
+        name: String,
+        url: String,
+        groupNames: Collection<String> = emptyList(),
+        customLogoUrl: String? = null,
+    ): Station? {
+        val station = CustomStreamBuilder.build(name, url, customLogoUrl = customLogoUrl) ?: return null
+        setFavorite(station, favorite = true, groupNames = groupNames)
         return station
     }
+
+    suspend fun saveCustomStream(name: String, url: String, groupName: String? = null): Station? =
+        saveCustomStream(name, url, listOfNotNull(groupName), customLogoUrl = null)
 
     // ---- Car Presets ------------------------------------------------------------------------
 
@@ -283,12 +404,18 @@ class StationRepository(
     // ---- Backup & Restore -------------------------------------------------------------------
 
     suspend fun buildBackupPayload(appearance: AppearancePrefs): BackupPayload {
+        val linksByStation = groupMap(dao.allStationGroups())
         val allSaved = dao.allStations()
-            .filter { it.isFavorite || it.isCustom || it.pinnedOrder != null }
-            .map { BackupStationRecord.fromSaved(it.toSaved()) }
+            .filter { it.isFavorite || it.isCustom || it.pinnedOrder != null || !it.customLogoUrl.isNullOrBlank() }
+            .map { entity ->
+                val saved = entity.toSavedWith(linksByStation)
+                val (logoUrl, logoData) = logoStorage?.encodeForBackup(saved.station.customLogoUrl)
+                    ?: (saved.station.customLogoUrl?.takeIf { StationLogoStorage.isRemoteUrl(it) } to null)
+                BackupStationRecord.fromSaved(saved, customLogoUrl = logoUrl, customLogoData = logoData)
+            }
         val explicitGroups = dao.groupNames()
         return BackupPayload(
-            version = 1,
+            version = 2,
             exportedAtMs = clock(),
             themeMode = appearance.themeMode.name,
             darkStyle = appearance.darkStyle.name,
@@ -301,6 +428,7 @@ class StationRepository(
     suspend fun restoreBackup(payload: BackupPayload, replace: Boolean) = db.withTransaction {
         val now = clock()
         if (replace) {
+            dao.deleteAllStationGroups()
             dao.deleteAllStations()
             dao.deleteAllGroups()
         }
@@ -309,20 +437,31 @@ class StationRepository(
         }
         val incomingPins = mutableListOf<Pair<Int, String>>()
         payload.stations.forEachIndexed { idx, rec ->
-            val saved = rec.toSavedStation()
+            val restoredLogo = logoStorage?.restoreFromBackup(rec.id, rec.customLogoUrl, rec.customLogoData)
+                ?: rec.customLogoUrl?.trim()?.takeIf { StationLogoStorage.isRemoteUrl(it) }
+            val saved = rec.toSavedStation(resolvedCustomLogoUrl = restoredLogo)
             val existing = if (replace) null else dao.get(saved.station.id)
             val isFav = saved.isFavorite || (existing?.isFavorite == true)
-            val group = saved.groupName?.trim()?.takeIf { it.isNotEmpty() } ?: existing?.groupName
-            if (group != null) {
-                dao.insertGroup(FavoriteGroupEntity(group, now))
+            val existingGroups = if (replace || existing == null) emptyList() else dao.stationGroupsFor(saved.station.id)
+            val mergedGroups = if (isFav) {
+                (existingGroups + saved.collections).distinctBy { it.lowercase() }
+            } else {
+                emptyList()
             }
+            val effectiveLogo = restoredLogo ?: existing?.customLogoUrl
             val entity = saved.station.toEntity(existing).copy(
                 isFavorite = isFav,
                 favoritedAt = if (isFav) (existing?.favoritedAt ?: (now - idx)) else null,
-                groupName = if (isFav) group else null,
+                groupName = mergedGroups.firstOrNull(),
                 lastPlayedAt = saved.lastPlayedAt ?: existing?.lastPlayedAt,
+                customLogoUrl = effectiveLogo,
             )
             dao.upsert(entity)
+            dao.clearStationGroups(saved.station.id)
+            mergedGroups.forEach { g ->
+                dao.insertGroup(FavoriteGroupEntity(g, now))
+                dao.insertStationGroup(StationGroupEntity(saved.station.id, g, now))
+            }
             if (isFav && saved.pinnedOrder != null) {
                 incomingPins += saved.pinnedOrder to saved.station.id
             }

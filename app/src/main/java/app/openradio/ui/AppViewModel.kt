@@ -1,8 +1,11 @@
 package app.openradio.ui
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openradio.AppContainer
+import app.openradio.data.StationLogoStorage
 import app.openradio.data.remote.StationDirectory
 import app.openradio.domain.BackupCodec
 import app.openradio.domain.BackupPayload
@@ -24,6 +27,7 @@ import app.openradio.domain.Station
 import app.openradio.domain.StreamFeed
 import app.openradio.domain.SurprisePicker
 import app.openradio.ui.explore.ExploreController
+import app.openradio.ui.podcasts.PodcastsController
 import app.openradio.ui.theme.Accent
 import app.openradio.ui.theme.AppearancePrefs
 import app.openradio.ui.theme.DarkStyle
@@ -50,6 +54,7 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
     val playback = container.playback
 
     val explore = ExploreController(viewModelScope, directory)
+    val podcasts = PodcastsController(viewModelScope, container.podcasts, playback, ::showMessage)
 
     val appearance: StateFlow<AppearancePrefs> =
         container.preferences.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, initialPrefs)
@@ -279,6 +284,52 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
         }
     }
 
+    fun setStationGroups(station: Station, groups: Collection<String>) {
+        viewModelScope.launch {
+            repo.setStationGroups(station, groups)
+            val clean = groups.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+            _messages.value = when (clean.size) {
+                0 -> "Removed ${station.name} from collections"
+                1 -> "Saved ${station.name} in ${clean.first()}"
+                else -> "Saved ${station.name} in ${clean.size} collections"
+            }
+        }
+    }
+
+    fun setStationCustomLogoUrl(station: Station, rawUrl: String) {
+        val clean = rawUrl.trim()
+        if (!StationLogoStorage.isRemoteUrl(clean)) {
+            _messages.value = "Enter a valid http:// or https:// image URL."
+            return
+        }
+        viewModelScope.launch {
+            val updated = repo.setCustomLogo(station, clean)
+            playback.updateStationLogo(updated.id, updated.customLogoUrl)
+            _messages.value = "Updated logo for ${station.name}"
+        }
+    }
+
+    fun setStationCustomLogoFromUri(context: Context, station: Station, uri: Uri) {
+        viewModelScope.launch {
+            val localUri = container.logoStorage.importFromUri(context, station.id, uri)
+            if (localUri == null) {
+                _messages.value = "Couldn't read the selected image."
+                return@launch
+            }
+            val updated = repo.setCustomLogo(station, localUri)
+            playback.updateStationLogo(updated.id, updated.customLogoUrl)
+            _messages.value = "Updated logo for ${station.name}"
+        }
+    }
+
+    fun clearStationCustomLogo(station: Station) {
+        viewModelScope.launch {
+            val updated = repo.setCustomLogo(station, null)
+            playback.updateStationLogo(updated.id, null)
+            _messages.value = "Removed custom logo for ${station.name}"
+        }
+    }
+
     fun previewCustomStream(name: String, url: String): Boolean {
         val preview = CustomStreamBuilder.build(name.ifBlank { "Custom Stream Preview" }, url)
         if (preview == null) {
@@ -289,9 +340,16 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
         return true
     }
 
-    fun saveCustomStream(name: String, url: String, groupName: String?, onSaved: (Station) -> Unit = {}) {
+    fun saveCustomStream(
+        name: String,
+        url: String,
+        groupNames: Collection<String>,
+        customLogoUrl: String? = null,
+        onSaved: (Station) -> Unit = {},
+    ) {
         viewModelScope.launch {
-            val saved = repo.saveCustomStream(name, url, groupName)
+            val cleanLogo = customLogoUrl?.trim()?.takeIf { it.isNotEmpty() }
+            val saved = repo.saveCustomStream(name, url, groupNames, cleanLogo)
             if (saved == null) {
                 _messages.value = "Enter both a station name and a valid http(s):// stream URL."
             } else {
@@ -300,6 +358,9 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
             }
         }
     }
+
+    fun saveCustomStream(name: String, url: String, groupName: String?, onSaved: (Station) -> Unit = {}) =
+        saveCustomStream(name, url, listOfNotNull(groupName), customLogoUrl = null, onSaved = onSaved)
 
     fun toggleOnAirBookmark(id: Long) {
         viewModelScope.launch { repo.toggleOnAirBookmark(id) }
@@ -354,6 +415,13 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
     fun applyBackup(payload: BackupPayload, replace: Boolean) {
         viewModelScope.launch {
             repo.restoreBackup(payload, replace)
+            val playing = playback.state.value.station
+            if (playing != null && (replace || payload.stations.any { it.id == playing.id })) {
+                val restoredLogo = repo.localStation(playing.id)?.customLogoUrl
+                if (restoredLogo != playing.customLogoUrl) {
+                    playback.updateStationLogo(playing.id, restoredLogo)
+                }
+            }
             val prefs = payload.toAppearancePrefs()
             container.preferences.setThemeMode(prefs.themeMode)
             container.preferences.setDarkStyle(prefs.darkStyle)

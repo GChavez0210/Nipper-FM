@@ -151,4 +151,22 @@ class Phase2DomainTest {
         assertEquals(listOf(60_000L, 120_000L, null), deadlines)
         assertEquals(1f, volumes.last(), 0f)
     }
+
+    @Test fun podcastPlaybackErrorClassifierDistinguishesHttp404FromNetworkOutage() {
+        val notFound = PlaybackErrorClassifier.describe(
+            failureKind = FailureKind.StaleUrl,
+            deviceHasNetwork = true,
+            isPodcast = true,
+            httpStatusCode = 404,
+        )
+        assertEquals("Episode unavailable", notFound.title)
+        assertTrue(notFound.message.contains("404"))
+
+        val unreachable = PlaybackErrorClassifier.describe(
+            failureKind = FailureKind.Network,
+            deviceHasNetwork = true,
+            isPodcast = true,
+        )
+        assertEquals("Couldn't reach episode audio", unreachable.title)
+    }
 }

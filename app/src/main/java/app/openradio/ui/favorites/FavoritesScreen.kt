@@ -43,11 +43,13 @@ import app.openradio.domain.FavoritesQuery
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.openradio.domain.PresetOrdering
 import app.openradio.domain.SavedStation
+import app.openradio.domain.Station
 import app.openradio.ui.AppViewModel
 import app.openradio.ui.components.CustomStreamDialog
 import app.openradio.ui.components.GroupAssignDialog
@@ -57,6 +59,7 @@ import app.openradio.ui.components.NeuDropdownSelector
 import app.openradio.ui.components.NeuMenuOption
 import app.openradio.ui.components.PinButton
 import app.openradio.ui.components.SectionHeader
+import app.openradio.ui.components.StationLogoDialog
 import app.openradio.ui.components.StationRow
 import app.openradio.ui.theme.neuInset
 import app.openradio.ui.theme.neuRaised
@@ -65,8 +68,8 @@ import app.openradio.ui.theme.neuRaised
 fun FavoritesScreen(
     vm: AppViewModel,
     currentStationId: String?,
-    onOpenNowPlaying: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onOpenNowPlaying: () -> Unit = {},
 ) {
     val favorites by vm.favorites.collectAsState()
     val recents by vm.recents.collectAsState()
@@ -75,7 +78,9 @@ fun FavoritesScreen(
     val selectedGroup by vm.selectedGroup.collectAsState()
     val lastStation by vm.lastStation.collectAsState()
 
+    val context = LocalContext.current
     var editingStationGroup by remember { mutableStateOf<SavedStation?>(null) }
+    var editingStationLogo by remember { mutableStateOf<Station?>(null) }
     var manageCarPresets by remember { mutableStateOf(false) }
     var showNewGroupDialog by remember { mutableStateOf(false) }
     var showCustomStreamDialog by remember { mutableStateOf(false) }
@@ -86,7 +91,7 @@ fun FavoritesScreen(
     val filteredFavorites = remember(favorites, selectedGroup, manageCarPresets, searchQuery, sort) {
         val inScope = favorites.filter { saved ->
             (!manageCarPresets || saved.pinnedOrder == null) &&
-                (selectedGroup == null || saved.groupName.equals(selectedGroup, ignoreCase = true))
+                (selectedGroup == null || saved.inCollection(selectedGroup!!))
         }
         FavoritesQuery.apply(inScope, searchQuery, sort)
     }
@@ -96,8 +101,8 @@ fun FavoritesScreen(
             MessagePanel(
                 "No favorites yet",
                 "Tap a heart to save a station.",
-                "Add stream",
-                { showCustomStreamDialog = true },
+                actionLabel = "Add stream",
+                onAction = { showCustomStreamDialog = true },
                 modifier = Modifier.padding(top = 48.dp),
             )
         }
@@ -177,7 +182,7 @@ fun FavoritesScreen(
                             ),
                         )
                         groups.forEach { g ->
-                            val count = favorites.count { it.groupName.equals(g, ignoreCase = true) }
+                            val count = favorites.count { it.inCollection(g) }
                             add(
                                 NeuMenuOption(
                                     label = if (count > 0) "$g ($count)" else g,
@@ -300,7 +305,7 @@ fun FavoritesScreen(
                         onClick = { vm.play(saved.station) },
                         onToggleFavorite = { vm.toggleFavorite(saved.station) },
                         trailing = {
-                            GroupTagButton(saved.groupName) { editingStationGroup = saved }
+                            GroupTagButton(saved.collections) { editingStationGroup = saved }
                             if (manageCarPresets) {
                                 PinButton(isPinned, saved.station.name) { vm.togglePin(saved.station, isPinned) }
                             }
@@ -330,10 +335,21 @@ fun FavoritesScreen(
         GroupAssignDialog(
             station = saved.station,
             groups = groups,
-            currentGroup = saved.groupName,
-            onAssign = { g -> vm.assignStationGroup(saved.station, g) },
+            currentGroups = saved.collections,
+            onSaveGroups = { chosen -> vm.setStationGroups(saved.station, chosen) },
             onCreateGroup = vm::createGroup,
+            onEditLogo = { editingStationLogo = saved.station },
             onDismiss = { editingStationGroup = null },
+        )
+    }
+
+    editingStationLogo?.let { station ->
+        StationLogoDialog(
+            station = station,
+            onSaveUrl = { url -> vm.setStationCustomLogoUrl(station, url) },
+            onPickImageUri = { uri -> vm.setStationCustomLogoFromUri(context, station, uri) },
+            onRemoveCustomLogo = { vm.clearStationCustomLogo(station) },
+            onDismiss = { editingStationLogo = null },
         )
     }
 
@@ -357,14 +373,20 @@ fun FavoritesScreen(
 }
 
 @Composable
-private fun GroupTagButton(groupName: String?, onClick: () -> Unit) {
+private fun GroupTagButton(collections: List<String>, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(12.dp)
+    val hasCollections = collections.isNotEmpty()
+    val label = when (collections.size) {
+        0 -> null
+        1 -> collections.first()
+        else -> "${collections.first()} +${collections.size - 1}"
+    }
     Row(
         modifier = Modifier
             .padding(end = 6.dp)
             .then(
-                if (groupName != null) {
+                if (hasCollections) {
                     Modifier.neuInset(shape = shape, depth = 2.dp, accentBorder = accent.copy(alpha = 0.6f))
                 } else {
                     Modifier.neuRaised(shape = shape, elevation = 2.5.dp)
@@ -376,20 +398,20 @@ private fun GroupTagButton(groupName: String?, onClick: () -> Unit) {
     ) {
         Icon(
             Icons.Outlined.Folder,
-            contentDescription = if (groupName != null) "Collection: $groupName" else "Add to collection",
-            tint = if (groupName != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            contentDescription = if (hasCollections) "Collections: ${collections.joinToString()}" else "Add to collections",
+            tint = if (hasCollections) accent else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(16.dp),
         )
-        if (groupName != null) {
+        if (label != null) {
             Spacer(Modifier.width(4.dp))
             Text(
-                groupName,
+                label,
                 style = MaterialTheme.typography.labelSmall,
                 color = accent,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 96.dp),
+                modifier = Modifier.widthIn(max = 104.dp),
             )
         }
     }

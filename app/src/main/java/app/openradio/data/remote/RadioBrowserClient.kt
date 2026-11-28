@@ -84,7 +84,7 @@ class RadioBrowserClient(
         val request = Request.Builder().url(discoveryUrl).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("discovery HTTP ${response.code}")
-            json.decodeFromString<List<ServerDto>>(response.body?.string().orEmpty())
+            json.decodeFromString<List<ServerDto>>(response.body.string())
                 .map { it.name }.filter { it.isNotBlank() }.distinct()
         }
     }

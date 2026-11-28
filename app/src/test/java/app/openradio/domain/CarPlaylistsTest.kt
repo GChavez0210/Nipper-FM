@@ -54,4 +54,19 @@ class CarPlaylistsTest {
         assertEquals(listOf("b", "d"), CarPlaylists.wheelQueue(WheelStart.LastStation, emptyList(), presets, favorites)!!.stations.map { it.id })
         assertNull(CarPlaylists.wheelQueue(WheelStart.AllFavorites, emptyList(), emptyList(), emptyList()))
     }
+
+    @Test fun stationInMultipleCollectionsAppearsInEveryPlaylist() {
+        val multi = SavedStation(
+            station = st("m"),
+            isFavorite = true,
+            pinnedOrder = null,
+            lastPlayedAt = null,
+            groupNames = listOf("Commute", "Jazz", "Late Night"),
+        )
+        val all = favorites + multi
+        assertEquals(listOf("Jazz", "News", "Commute", "Late Night"), CarPlaylists.collectionNames(all))
+        assertEquals(listOf("m"), CarPlaylists.collection(all, "Commute").map { it.id })
+        assertEquals(listOf("a", "c", "m"), CarPlaylists.collection(all, "Jazz").map { it.id })
+        assertEquals(listOf("m"), CarPlaylists.collection(all, "Late Night").map { it.id })
+    }
 }

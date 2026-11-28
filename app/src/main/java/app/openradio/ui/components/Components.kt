@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import app.openradio.R
 import app.openradio.domain.PlaybackStatus
 import app.openradio.domain.Station
+import app.openradio.ui.theme.LocalNeumorphicStyle
 import app.openradio.ui.theme.neuInset
 import app.openradio.ui.theme.neuRaised
 import coil3.compose.SubcomposeAsyncImage
@@ -80,6 +81,26 @@ fun TrackCover(station: Station, artworkUrl: String?, modifier: Modifier = Modif
     }
 }
 
+/**
+ * Renders the Nipper FM logo for the active theme: the original white-on-transparent logo in dark
+ * mode, and the dedicated light-background logo in light mode.
+ */
+@Composable
+fun NipperLogo(
+    modifier: Modifier = Modifier,
+    contentDescription: String? = "Nipper FM",
+) {
+    val isDark = LocalNeumorphicStyle.current.isDark
+    Image(
+        painter = painterResource(
+            if (isDark) R.drawable.nipper_fm_logo else R.drawable.nipper_fm_logo_light,
+        ),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Fit,
+        modifier = modifier,
+    )
+}
+
 @Composable
 fun StationCover(station: Station, modifier: Modifier = Modifier) {
     Box(
@@ -87,18 +108,14 @@ fun StationCover(station: Station, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         val logo: @Composable () -> Unit = {
-            Image(
-                painterResource(R.drawable.nipper_fm_logo),
-                contentDescription = "Nipper FM",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
+            NipperLogo(modifier = Modifier.fillMaxSize())
         }
-        if (station.faviconUrl.isNullOrBlank()) {
+        val imageUrl = station.effectiveLogoUrl
+        if (imageUrl.isNullOrBlank()) {
             logo()
         } else {
             SubcomposeAsyncImage(
-                model = station.faviconUrl,
+                model = imageUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
@@ -199,12 +216,17 @@ fun StationRow(
         }
         trailing()
         Spacer(Modifier.width(4.dp))
-        FavoriteButton(isFavorite, station.name, onToggleFavorite)
+        FavoriteButton(isFavorite, station.name, onToggle = onToggleFavorite)
     }
 }
 
 @Composable
-fun FavoriteButton(isFavorite: Boolean, name: String, onToggle: () -> Unit) {
+fun FavoriteButton(
+    isFavorite: Boolean,
+    name: String,
+    description: String = if (isFavorite) "Remove $name from favorites" else "Add $name to favorites",
+    onToggle: () -> Unit,
+) {
     val accent = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(14.dp)
     IconButton(
@@ -221,7 +243,7 @@ fun FavoriteButton(isFavorite: Boolean, name: String, onToggle: () -> Unit) {
     ) {
         Icon(
             if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-            contentDescription = if (isFavorite) "Remove $name from favorites" else "Add $name to favorites",
+            contentDescription = description,
             tint = if (isFavorite) accent else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
@@ -283,9 +305,15 @@ fun PlayPauseButton(isPlaying: Boolean, size: Dp, onClick: () -> Unit, modifier:
 }
 
 @Composable
-fun StatusChip(status: PlaybackStatus, attempt: Int, max: Int, modifier: Modifier = Modifier) {
+fun StatusChip(
+    status: PlaybackStatus,
+    attempt: Int,
+    max: Int,
+    modifier: Modifier = Modifier,
+    behindLive: Boolean = false,
+) {
     val (label, icon) = when (status) {
-        PlaybackStatus.Live -> "Live" to Icons.Outlined.Sensors
+        PlaybackStatus.Live -> (if (behindLive) "Replaying" else "Live") to Icons.Outlined.Sensors
         PlaybackStatus.Buffering -> "Buffering" to Icons.Outlined.Sync
         PlaybackStatus.Reconnecting -> (if (max > 0) "Reconnecting $attempt/$max" else "Reconnecting") to Icons.Outlined.Sync
         PlaybackStatus.Paused -> "Paused" to Icons.Filled.Pause
@@ -360,9 +388,9 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, trailing: String?
 fun MessagePanel(
     title: String,
     body: String,
+    modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier

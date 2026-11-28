@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.content.getSystemService
 import app.openradio.MainActivity
 import app.openradio.domain.Station
@@ -46,7 +47,7 @@ internal class ListeningRoutines(private val context: Context) {
     }.getOrDefault(emptyList())
 
     fun save(routines: List<ListeningRoutine>) {
-        prefs.edit().putString("routines", Json.encodeToString(routines)).apply()
+        prefs.edit { putString("routines", Json.encodeToString(routines)) }
         schedule()
     }
 
