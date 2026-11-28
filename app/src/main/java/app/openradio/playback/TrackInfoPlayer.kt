@@ -44,14 +44,31 @@ class TrackInfoPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
         invalidateState()
     }
 
+    private var loadedPodcastArtwork: Pair<String, Uri>? = null
+
+    fun updatePodcastArtwork(value: Pair<String, Uri>?) {
+        if (value == loadedPodcastArtwork) return
+        loadedPodcastArtwork = value
+        invalidateState()
+    }
+
     override fun getState(): State {
         val state = super.getState()
-        val e = enrichment ?: return state
         val p = player
         if (!p.isCommandAvailable(Player.COMMAND_GET_TIMELINE) || !p.isCommandAvailable(Player.COMMAND_GET_METADATA)) {
             return state
         }
         val base = p.mediaMetadata
+        val item = p.currentMediaItem
+        if (item?.mediaMetadata?.mediaType == MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE) {
+            // Supply an immediate bitmap through the fallback URI while the publisher image loads.
+            val uri = loadedPodcastArtwork?.takeIf { it.first == item.mediaId }?.second
+                ?: ArtworkContentProvider.defaultLogoUri()
+            val metadata = base.buildUpon().setArtworkUri(uri).setArtworkData(null, null).build()
+            val tracks = if (p.isCommandAvailable(Player.COMMAND_GET_TRACKS)) p.currentTracks else Tracks.EMPTY
+            return state.buildUpon().setPlaylist(p.currentTimeline, tracks, metadata).build()
+        }
+        val e = enrichment ?: return state
         val rawTitle = base.title?.toString()?.trim().orEmpty()
         val rawArtist = base.artist?.toString()?.trim().orEmpty()
         // A stale enrichment (the stream moved on to the next song or station) is ignored until updated.

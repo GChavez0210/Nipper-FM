@@ -97,6 +97,7 @@ import app.openradio.domain.VolumeTrim
 import app.openradio.widget.RadioWidgetProvider
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
+import kotlinx.coroutines.guava.await
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +131,8 @@ class RadioService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private val artworkClient get() = container.artworkClient
     private var artworkJob: Job? = null
+    private var podcastArtworkJob: Job? = null
+    private lateinit var bitmapLoader: FallbackArtworkBitmapLoader
     private var currentPodcast: PodcastEpisodePlayback? = null
     private var podcastProgressJob: Job? = null
     private var lastPodcastPositionMs: Long = 0L
@@ -336,9 +339,9 @@ class RadioService : MediaLibraryService() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val bitmapLoader = androidx.media3.session.CacheBitmapLoader(
-            FallbackArtworkBitmapLoader(
-                this,
+        bitmapLoader = FallbackArtworkBitmapLoader(
+            this,
+            androidx.media3.session.CacheBitmapLoader(
                 androidx.media3.datasource.DataSourceBitmapLoader.Builder(this)
                     .setDataSourceFactory(dataSourceFactory)
                     .build(),
@@ -622,7 +625,9 @@ class RadioService : MediaLibraryService() {
             latestTrackPacket = null
             trackPacketUpdated = false
             artworkJob?.cancel()
+            podcastArtworkJob?.cancel()
             sessionPlayer.updateEnrichment(null)
+            sessionPlayer.updatePodcastArtwork(null)
             timeShiftProcessor.resetBuffer()
             if (id != wakeStationId) clearWakeRamp()
             cancelHeadsetResume()
@@ -642,6 +647,15 @@ class RadioService : MediaLibraryService() {
             val podcast = mediaItem?.toPodcastEpisode()
             currentPodcast = podcast
             if (podcast != null) {
+                val art = mediaItem.mediaMetadata.artworkUri
+                if (art != null && !ArtworkContentProvider.isDefaultLogoUri(art.toString())) {
+                    podcastArtworkJob = scope.launch {
+                        Futures.nonCancellationPropagating(bitmapLoader.loadBitmap(art)).await()
+                        if (player.currentMediaItem?.mediaId == mediaItem.mediaId) {
+                            sessionPlayer.updatePodcastArtwork(mediaItem.mediaId to art)
+                        }
+                    }
+                }
                 lastPodcastDurationMs = podcast.durationMs
                 updateTimeShiftMode()
                 updateMediaButtons()

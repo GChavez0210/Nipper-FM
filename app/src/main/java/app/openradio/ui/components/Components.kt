@@ -216,12 +216,17 @@ fun StationRow(
         }
         trailing()
         Spacer(Modifier.width(4.dp))
-        FavoriteButton(isFavorite, station.name, onToggleFavorite)
+        FavoriteButton(isFavorite, station.name, onToggle = onToggleFavorite)
     }
 }
 
 @Composable
-fun FavoriteButton(isFavorite: Boolean, name: String, onToggle: () -> Unit) {
+fun FavoriteButton(
+    isFavorite: Boolean,
+    name: String,
+    description: String = if (isFavorite) "Remove $name from favorites" else "Add $name to favorites",
+    onToggle: () -> Unit,
+) {
     val accent = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(14.dp)
     IconButton(
@@ -238,7 +243,7 @@ fun FavoriteButton(isFavorite: Boolean, name: String, onToggle: () -> Unit) {
     ) {
         Icon(
             if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-            contentDescription = if (isFavorite) "Remove $name from favorites" else "Add $name to favorites",
+            contentDescription = description,
             tint = if (isFavorite) accent else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )

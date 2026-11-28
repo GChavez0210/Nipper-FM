@@ -9,6 +9,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -33,9 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Forward30
@@ -44,7 +45,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
@@ -69,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -340,7 +342,7 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FavoriteButton(station.id in favoriteIds, station.name) { vm.toggleFavorite(station) }
-            LiveTransportButton(
+            PlaybackSkipButton(
                 icon = Icons.Filled.Replay30,
                 label = "-30s",
                 contentDescription = if (canRewind30s) {
@@ -357,7 +359,7 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
                 size = 88.dp,
                 onClick = vm.playback::togglePlayPause,
             )
-            LiveTransportButton(
+            PlaybackSkipButton(
                 icon = Icons.Filled.SkipNext,
                 label = "Live",
                 contentDescription = if (canReturnLive) "Return to live feed" else "Already at live feed",
@@ -522,11 +524,9 @@ private fun PodcastNowPlayingContent(
     onClose: (() -> Unit)?,
     onOpenSleep: () -> Unit,
 ) {
-    val accent = MaterialTheme.colorScheme.primary
     val followedKeys by vm.podcasts.followedKeys.collectAsState()
     val isFollowed = app.openradio.domain.FeedUrlNormalizer.schemeAgnosticKey(episode.feedUrl) in followedKeys
     var pos by remember(episode.episodeId) { mutableStateOf<PodcastPosition?>(null) }
-    var dragging by remember(episode.episodeId) { mutableStateOf<Float?>(null) }
 
     LaunchedEffect(episode.episodeId) {
         while (true) {
@@ -612,77 +612,65 @@ private fun PodcastNowPlayingContent(
         }
 
         val currentPos = pos?.positionMs ?: 0L
-        val duration = (pos?.durationMs ?: episode.durationMs).coerceAtLeast(1L)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp)
-                .neuInset(shape = RoundedCornerShape(22.dp), depth = 4.dp)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Slider(
-                value = dragging ?: (currentPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f),
-                onValueChange = { dragging = it },
-                onValueChangeFinished = {
-                    val target = dragging?.let { (it * duration).toLong() }
-                    dragging = null
-                    if (target != null) vm.playback.seekToPosition(target)
-                },
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val shownPos = dragging?.let { (it * duration).toLong() } ?: currentPos
-                Text(formatPodcastTime(shownPos), style = MaterialTheme.typography.labelMedium)
-                Text(
-                    if (duration > 1L) formatPodcastTime(duration) else "--:--",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
+        val duration = pos?.durationMs?.takeIf { it > 0 } ?: episode.durationMs
+        val seekable = duration > 0
         Spacer(Modifier.height(22.dp))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(
-                    onClick = { vm.playback.seekBack(15_000L) },
-                    modifier = Modifier
-                        .size(50.dp)
-                        .neuRaised(shape = RoundedCornerShape(16.dp), elevation = 3.5.dp),
-                ) {
-                    Icon(Icons.Filled.Replay10, contentDescription = "Back 15 seconds")
-                }
-                Spacer(Modifier.height(4.dp))
-                Text("-15s", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FavoriteButton(
+                isFavorite = isFollowed,
+                name = episode.showTitle,
+                description = if (isFollowed) "Unfollow ${episode.showTitle}" else "Follow ${episode.showTitle}",
+            ) {
+                vm.podcasts.toggleFollowShow(
+                    PodcastShow(
+                        feedUrl = episode.feedUrl,
+                        title = episode.showTitle,
+                        author = episode.author,
+                        artworkUrl = episode.artworkUrl,
+                    ),
+                )
             }
+            PlaybackSkipButton(
+                icon = Icons.Filled.Replay,
+                label = "-15s",
+                contentDescription = "Back 15 seconds",
+                enabled = seekable && currentPos > 0L,
+                highlighted = false,
+                onClick = { vm.playback.seekBack(15_000L) },
+            )
             PlayPauseButton(
                 isPlaying = ui.status == PlaybackStatus.Live || ui.status == PlaybackStatus.Buffering,
                 size = 88.dp,
                 onClick = vm.playback::togglePlayPause,
             )
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(
-                    onClick = { vm.playback.seekForward(30_000L) },
-                    modifier = Modifier
-                        .size(50.dp)
-                        .neuRaised(shape = RoundedCornerShape(16.dp), elevation = 3.5.dp),
-                ) {
-                    Icon(Icons.Filled.Forward30, contentDescription = "Forward 30 seconds")
-                }
-                Spacer(Modifier.height(4.dp))
-                Text("+30s", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PlaybackSkipButton(
+                icon = Icons.Filled.Forward30,
+                label = "+30s",
+                contentDescription = "Forward 30 seconds",
+                enabled = seekable && currentPos < duration,
+                highlighted = false,
+                onClick = { vm.playback.seekForward(30_000L) },
+            )
+            SleepButton(ui.sleepEndsAtMs, ui.sleepAtEndOfTrack, onClick = onOpenSleep)
+        }
+        Spacer(Modifier.height(16.dp))
+        key(episode.feedUrl, episode.episodeId) {
+            PlaybackTimeline(
+                description = "Podcast playback timeline",
+                progress = if (seekable) currentPos.toFloat() / duration else 0f,
+                endLabel = if (seekable) formatPodcastTime(duration) else "--:--",
+                enabled = seekable,
+                onSeek = { vm.playback.seekToPosition((it * duration).toLong()) },
+            ) { preview ->
+                formatPodcastTime(preview?.let { (it * duration).toLong() } ?: currentPos)
             }
         }
-
-        Spacer(Modifier.height(22.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             NeuDropdownSelector(
                 label = formatSpeed(ui.playbackSpeed),
                 active = abs(ui.playbackSpeed - 1.0f) > 0.01f,
@@ -690,44 +678,6 @@ private fun PodcastNowPlayingContent(
                 options = PODCAST_SPEEDS.map { spd -> NeuMenuOption(formatSpeed(spd), spd) },
                 onSelect = vm.playback::setPlaybackSpeed,
             )
-            Row(
-                modifier = Modifier
-                    .height(38.dp)
-                    .then(
-                        if (isFollowed) {
-                            Modifier.neuInset(shape = RoundedCornerShape(16.dp), depth = 3.dp, accentBorder = accent)
-                        } else {
-                            Modifier.neuRaised(shape = RoundedCornerShape(16.dp), elevation = 3.5.dp)
-                        },
-                    )
-                    .clickable {
-                        vm.podcasts.toggleFollowShow(
-                            PodcastShow(
-                                feedUrl = episode.feedUrl,
-                                title = episode.showTitle,
-                                author = episode.author,
-                                artworkUrl = episode.artworkUrl,
-                            ),
-                        )
-                    }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    if (isFollowed) Icons.Filled.Check else Icons.Filled.Add,
-                    contentDescription = null,
-                    tint = if (isFollowed) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    if (isFollowed) "Following" else "Follow",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isFollowed) accent else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            SleepButton(ui.sleepEndsAtMs, ui.sleepAtEndOfTrack, onClick = onOpenSleep)
         }
         Spacer(Modifier.height(32.dp))
     }
@@ -1125,7 +1075,7 @@ private fun StreamSourceSheet(feeds: List<StreamFeed>, currentUrl: String, onPic
 }
 
 @Composable
-private fun LiveTransportButton(
+private fun PlaybackSkipButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     contentDescription: String,
@@ -1209,23 +1159,33 @@ internal fun LiveSeekControls(
         return
     }
 
+    val window = p.windowMs.coerceAtLeast(1L)
+    PlaybackTimeline(
+        description = "Live rewind timeline",
+        progress = p.positionMs.toFloat() / window,
+        endLabel = if (p.fromDeviceBuffer) "Buffered ${formatMinutes(p.windowMs)}" else "Live window ${formatMinutes(p.windowMs)}",
+        onSeek = onSeek,
+    ) { preview ->
+        val behindMs = preview?.let { ((1f - it) * window).toLong() } ?: p.behindLiveMs
+        val atLiveEdge = if (preview == null) p.atLiveEdge else behindMs < 2_000L
+        if (atLiveEdge) "Live" else "-${formatMinutes(behindMs)}"
+    }
+}
+
+@Composable
+private fun PlaybackTimeline(
+    description: String,
+    progress: Float,
+    endLabel: String,
+    enabled: Boolean = true,
+    onSeek: (Float) -> Unit,
+    positionLabel: (Float?) -> String,
+) {
+    val accent = MaterialTheme.colorScheme.primary
     val seek by rememberUpdatedState(onSeek)
     var dragging by remember { mutableStateOf<Float?>(null) }
-    val safeWindow = p.windowMs.coerceAtLeast(1L)
-    val fraction = (dragging ?: (p.positionMs.toFloat() / safeWindow)).coerceIn(0f, 1f)
-    val windowLabel = if (p.fromDeviceBuffer) {
-        "Buffered ${formatMinutes(p.windowMs)}"
-    } else {
-        "Live window ${formatMinutes(p.windowMs)}"
-    }
-    val positionLabel = if (dragging != null) {
-        val behindMs = ((1f - fraction) * safeWindow).toLong()
-        if (behindMs < 2_000L) "Live" else "-" + formatMinutes(behindMs)
-    } else if (p.atLiveEdge) {
-        "Live"
-    } else {
-        "-" + formatMinutes(p.behindLiveMs)
-    }
+    val fraction = (dragging ?: progress).coerceIn(0f, 1f)
+    val shownPosition = positionLabel(dragging)
 
     Column(
         Modifier
@@ -1237,17 +1197,26 @@ internal fun LiveSeekControls(
                 .fillMaxWidth()
                 .height(24.dp)
                 .semantics {
-                    contentDescription = "Live rewind timeline"
-                    stateDescription = "$positionLabel, $windowLabel"
+                    contentDescription = description
+                    stateDescription = "$shownPosition, $endLabel"
+                    if (enabled) {
+                        progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                        setProgress {
+                            seek(it.coerceIn(0f, 1f))
+                            true
+                        }
+                    }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
                     detectTapGestures { offset ->
                         val fractionAtTap = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                         seek(fractionAtTap)
                     }
                 }
                 // Buffer growth must not restart an in-progress gesture.
-                .pointerInput(Unit) {
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
                     try {
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
@@ -1288,13 +1257,13 @@ internal fun LiveSeekControls(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
-                positionLabel,
+                shownPosition,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (positionLabel == "Live") accent else MaterialTheme.colorScheme.onSurface,
+                color = if (shownPosition == "Live") accent else MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                windowLabel,
+                endLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

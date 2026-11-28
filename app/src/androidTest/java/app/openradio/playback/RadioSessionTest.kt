@@ -4,9 +4,14 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.media.MediaMetadata as PlatformMediaMetadata
+import android.media.session.MediaSessionManager
 import android.os.Bundle
 import android.os.PowerManager
 import androidx.core.content.getSystemService
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.viewModelScope
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -26,6 +31,7 @@ import app.openradio.data.remote.TrackArtworkClient
 import app.openradio.domain.PodcastEpisodePlayback
 import app.openradio.domain.Station
 import app.openradio.domain.WheelStart
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
@@ -937,6 +943,76 @@ class RadioSessionTest {
                 app.container.stations.deleteGroup(g1)
                 app.container.stations.deleteGroup(g2)
             }
+        }
+    }
+
+    @Test
+    fun podcastArtworkReplacesRadioArtworkInPlatformSession() = withBrowser { browser ->
+        withServer { server ->
+            fun cover(color: Int): ByteArray {
+                val bitmap = createBitmap(24, 24)
+                return try {
+                    bitmap.eraseColor(color)
+                    ByteArrayOutputStream().use { output ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                        output.toByteArray()
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+
+            val audio = wav(seconds = 20)
+            val radioArt = cover(Color.RED)
+            val podcastArt = cover(Color.BLUE)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/station.png" -> MockResponse().setBody(Buffer().write(radioArt))
+                    "/episode.png" -> MockResponse()
+                        .setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS)
+                        .setBody(Buffer().write(podcastArt))
+                    else -> audioResponse(audio)
+                }
+            }
+            val baseUrl = "http://127.0.0.1:${server.port}"
+            val station = station(server).copy(faviconUrl = "$baseUrl/station.png")
+            val episode = PodcastEpisodePlayback(
+                feedUrl = "$baseUrl/podcast.xml",
+                episodeId = UUID.randomUUID().toString(),
+                title = "Podcast artwork transition",
+                showTitle = "Nipper Test Cast",
+                audioUrl = "$baseUrl/episode.wav",
+                artworkUrl = "$baseUrl/episode.png",
+            )
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val manager = checkNotNull(app.getSystemService<MediaSessionManager>())
+            fun artworkColor(): Int? {
+                automation.adoptShellPermissionIdentity("android.permission.MEDIA_CONTENT_CONTROL")
+                return try {
+                    val metadata = manager.getActiveSessions(null)
+                        .firstOrNull { it.packageName == app.packageName }
+                        ?.metadata
+                    val bitmap = metadata?.getBitmap(PlatformMediaMetadata.METADATA_KEY_ART)
+                        ?: metadata?.getBitmap(PlatformMediaMetadata.METADATA_KEY_ALBUM_ART)
+                    bitmap?.getPixel(bitmap.width / 2, bitmap.height / 2)
+                } finally {
+                    automation.dropShellPermissionIdentity()
+                }
+            }
+
+            browser.setMediaItem(station.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            withTimeout(5_000) { while (artworkColor() != Color.RED) delay(25) }
+
+            browser.setMediaItem(episode.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            withTimeout(1_500) {
+                while (browser.mediaMetadata.artworkUri != ArtworkContentProvider.defaultLogoUri()) delay(25)
+            }
+            withTimeout(5_000) { while (artworkColor() != Color.BLUE) delay(25) }
+            assertEquals(episode.artworkUrl, browser.mediaMetadata.artworkUri?.toString())
         }
     }
 
