@@ -39,8 +39,8 @@ Nipper FM is a native Android internet radio app. It finds stations through [Rad
 The project uses Kotlin, Compose Material 3, Media3, Room, DataStore, Retrofit, OkHttp, kotlinx.serialization, and Coil. It has one Android module, `:app`, with application ID `app.nipperfm`. The minimum Android version is API 26. The project targets API 36 and compiles with API 37.
 
 Nipper FM provides two build flavors under the `distribution` dimension:
-- **`play` (default):** Includes Jetpack Media3 Cast support (`androidx.media3:media3-cast`) for streaming to Google Cast devices and speakers.
-- **`foss`:** 100% free and open-source software, completely free of Google Play services dependencies and proprietary Cast binaries for F-Droid compliance.
+- **`play` (default):** Includes Jetpack Media3 Cast support (`androidx.media3:media3-cast`) for streaming to Google Cast devices and speakers. GitHub releases ship this flavor.
+- **`foss`:** Builds without Google Play services or the proprietary Cast SDK, and without Cast. It isn't published; build it from source if you need it.
 
 Use the Gradle wrapper with JDK 17 or newer and install Android SDK platform 37. Android Studio can generate `local.properties` with the SDK location.
 
