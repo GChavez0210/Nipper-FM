@@ -5,18 +5,14 @@ import androidx.media3.common.Player
 import app.openradio.domain.PodcastEpisodePlayback
 
 /**
- * Flavor-agnostic bridge between [RadioService] and the Google Cast integration.
- *
- * The `play` flavor backs this with Jetpack Media3 [androidx.media3.cast.CastPlayer] and
- * [androidx.media3.cast.RemoteCastPlayer]. The `foss` flavor wraps the local [ExoPlayer] directly
- * with zero Google Play services dependencies so F-Droid builds remain completely free of
- * proprietary binaries.
+ * Bridge between [RadioService] and the Google Cast integration, backed by Jetpack Media3
+ * [androidx.media3.cast.CastPlayer] and [androidx.media3.cast.RemoteCastPlayer] in [CastPlatform].
  */
 interface CastPlaybackAdapter {
-    /** Unified player exposed to the MediaLibrarySession (CastPlayer on `play`, ExoPlayer on `foss`). */
+    /** Unified player exposed to the MediaLibrarySession (a CastPlayer wrapping the local ExoPlayer). */
     val player: Player
 
-    /** True when this build flavor includes Google Cast support. */
+    /** True when Google Cast is available to this build. */
     val isCastSupported: Boolean
 
     /** True while active playback is routed to a remote Cast receiver. */

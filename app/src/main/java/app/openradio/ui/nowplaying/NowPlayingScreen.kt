@@ -192,8 +192,7 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
     ) {
-        // FOSS builds have no Cast button, so keep the old layout (no row) when there's no close button.
-        if (onClose != null || CastPlatform.isCastAvailable) Row(
+        Row(
             Modifier.fillMaxWidth().padding(top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -603,7 +602,7 @@ private fun PodcastNowPlayingContent(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
     ) {
-        if (onClose != null || CastPlatform.isCastAvailable) Row(
+        Row(
             Modifier.fillMaxWidth().padding(top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,

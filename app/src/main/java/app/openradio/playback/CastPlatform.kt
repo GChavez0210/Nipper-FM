@@ -28,13 +28,11 @@ import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 
 /**
- * Play-flavor Google Cast platform implementation backed by Jetpack Media3 [CastPlayer],
+ * Google Cast platform implementation backed by Jetpack Media3 [CastPlayer],
  * [RemoteCastPlayer], and the [MediaRouteButton] composable.
  */
 @OptIn(UnstableApi::class)
 object CastPlatform {
-    val isCastAvailable: Boolean = true
-
     fun initializeApp(context: Context) {
         runCatching {
             Cast.getSingletonInstance(context).initialize()
