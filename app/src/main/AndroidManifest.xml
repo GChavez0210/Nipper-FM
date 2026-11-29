@@ -15,6 +15,12 @@
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
     <!-- Broadcaster streams are frequently plain HTTP; see README "Scope decisions". -->
     <application
         android:name=".RadioApp"

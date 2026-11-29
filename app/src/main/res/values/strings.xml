@@ -12,4 +12,11 @@
     <string name="tile_tap_to_play">Tap to play</string>
     <string name="shortcut_play_last_short">Play last station</string>
     <string name="shortcut_play_last_long">Start playing the last station</string>
+    <string name="support_prompt_title">Enjoying Nipper FM?</string>
+    <string name="support_prompt_body">If you’d like to support its ongoing development, you can buy me a coffee. It’s completely optional.</string>
+    <string name="support_project">Support the project</string>
+    <string name="support_maybe_later">Maybe later</string>
+    <string name="support_dont_ask_again">Don’t ask again</string>
+    <string name="support_browser_unavailable">No browser is available to open the support page.</string>
+    <string name="support_preference_error">Couldn’t save your choice. Please try again.</string>
 </resources>

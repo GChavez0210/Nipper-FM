@@ -13,6 +13,8 @@ work = "2.12.0"
 rssparser = "6.2.0"
 
 [libraries]
+play-billing = { module = "com.android.billingclient:billing", version = "9.1.0" }
+androidx-browser = { module = "androidx.browser:browser", version = "1.10.0" }
 androidx-car-app = { module = "androidx.car.app:app", version = "1.7.0" }
 androidx-test-runner = { module = "androidx.test:runner", version = "1.7.0" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version = "1.19.1" }

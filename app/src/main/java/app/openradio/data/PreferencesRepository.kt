@@ -1,7 +1,11 @@
 package app.openradio.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -10,6 +14,7 @@ import app.openradio.domain.CarPrefs
 import app.openradio.domain.WheelStart
 import app.openradio.domain.EqPreset
 import app.openradio.domain.PlaybackPrefs
+import app.openradio.domain.SupportPromptPolicy
 import app.openradio.ui.theme.Accent
 import app.openradio.ui.theme.AppearancePrefs
 import app.openradio.ui.theme.DarkStyle
@@ -19,14 +24,46 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore("appearance")
 
-class PreferencesRepository(private val context: Context) {
+class PreferencesRepository internal constructor(
+    private val store: DataStore<Preferences>,
+) {
+    constructor(context: Context) : this(context.applicationContext.dataStore)
+
+    private val supportFirstOpenedKey = longPreferencesKey("support_first_opened")
+    private val supportOpensKey = intPreferencesKey("support_opens")
+    private val supportLastPromptKey = longPreferencesKey("support_last_prompt")
+    private val supportDisabledKey = booleanPreferencesKey("support_disabled")
+
+    /** Claims an eligible reminder in the same transaction as recording this open. */
+    internal suspend fun recordSupportOpen(now: Long, allowPrompt: Boolean): Boolean {
+        var show = false
+        store.edit { prefs ->
+            val firstOpened = prefs[supportFirstOpenedKey]
+            val opens = ((prefs[supportOpensKey] ?: 0) + 1).coerceAtMost(SupportPromptPolicy.MIN_OPENS)
+            prefs[supportFirstOpenedKey] = firstOpened ?: now
+            prefs[supportOpensKey] = opens
+            show = allowPrompt && SupportPromptPolicy.shouldShow(
+                now, firstOpened, opens, prefs[supportLastPromptKey], prefs[supportDisabledKey] == true,
+            )
+            if (show) prefs[supportLastPromptKey] = now
+        }
+        return show
+    }
+
+    internal suspend fun finishSupportPrompt(now: Long, disabled: Boolean) {
+        store.edit { prefs ->
+            prefs[supportLastPromptKey] = maxOf(now, prefs[supportLastPromptKey] ?: now)
+            if (disabled) prefs[supportDisabledKey] = true
+        }
+    }
+
     private val themeKey = stringPreferencesKey("theme_mode")
     private val darkKey = stringPreferencesKey("dark_style")
     private val accentKey = stringPreferencesKey("accent")
     private val resumeHeadsetKey = booleanPreferencesKey("resume_headset")
-    val resumeHeadset: Flow<Boolean> = context.dataStore.data.map { it[resumeHeadsetKey] ?: false }
+    val resumeHeadset: Flow<Boolean> = store.data.map { it[resumeHeadsetKey] ?: false }
 
-    suspend fun setResumeHeadset(enabled: Boolean) = context.dataStore.edit { it[resumeHeadsetKey] = enabled }
+    suspend fun setResumeHeadset(enabled: Boolean) = store.edit { it[resumeHeadsetKey] = enabled }
 
     private val wifiOnlyKey = booleanPreferencesKey("wifi_only")
     private val bufferProfileKey = stringPreferencesKey("buffer_profile")
@@ -37,14 +74,14 @@ class PreferencesRepository(private val context: Context) {
     private val carTilesKey = booleanPreferencesKey("car_tiles")
     private val wheelStartKey = stringPreferencesKey("wheel_start")
 
-    val carPrefs: Flow<CarPrefs> = context.dataStore.data.map { p ->
+    val carPrefs: Flow<CarPrefs> = store.data.map { p ->
         CarPrefs(tiles = p[carTilesKey] ?: true, wheelStart = WheelStart.fromKey(p[wheelStartKey]))
     }
 
-    suspend fun setCarTiles(enabled: Boolean) = context.dataStore.edit { it[carTilesKey] = enabled }
-    suspend fun setWheelStart(start: WheelStart) = context.dataStore.edit { it[wheelStartKey] = start.key }
+    suspend fun setCarTiles(enabled: Boolean) = store.edit { it[carTilesKey] = enabled }
+    suspend fun setWheelStart(start: WheelStart) = store.edit { it[wheelStartKey] = start.key }
 
-    val appearance: Flow<AppearancePrefs> = context.dataStore.data.map { p ->
+    val appearance: Flow<AppearancePrefs> = store.data.map { p ->
         AppearancePrefs(
             themeMode = p[themeKey].toEnum(ThemeMode.System),
             darkStyle = p[darkKey].toEnum(DarkStyle.Obsidian),
@@ -52,7 +89,7 @@ class PreferencesRepository(private val context: Context) {
         )
     }
 
-    val playbackPrefs: Flow<PlaybackPrefs> = context.dataStore.data.map { p ->
+    val playbackPrefs: Flow<PlaybackPrefs> = store.data.map { p ->
         PlaybackPrefs(
             wifiOnly = p[wifiOnlyKey] ?: false,
             bufferProfile = p[bufferProfileKey].toEnum(BufferProfile.Standard),
@@ -65,25 +102,25 @@ class PreferencesRepository(private val context: Context) {
 
     private fun stationEqKey(id: String) = stringPreferencesKey("station_eq:$id")
 
-    fun stationEq(id: String): Flow<EqPreset?> = context.dataStore.data.map { prefs ->
+    fun stationEq(id: String): Flow<EqPreset?> = store.data.map { prefs ->
         EqPreset.entries.firstOrNull { it.name == prefs[stationEqKey(id)] }
     }
 
-    suspend fun setStationEq(id: String, preset: EqPreset?) = context.dataStore.edit { prefs ->
+    suspend fun setStationEq(id: String, preset: EqPreset?) = store.edit { prefs ->
         val key = stationEqKey(id)
         if (preset == null) prefs.remove(key) else prefs[key] = preset.name
     }
 
-    suspend fun setThemeMode(mode: ThemeMode) = context.dataStore.edit { it[themeKey] = mode.name }
-    suspend fun setDarkStyle(style: DarkStyle) = context.dataStore.edit { it[darkKey] = style.name }
-    suspend fun setAccent(accent: Accent) = context.dataStore.edit { it[accentKey] = accent.name }
+    suspend fun setThemeMode(mode: ThemeMode) = store.edit { it[themeKey] = mode.name }
+    suspend fun setDarkStyle(style: DarkStyle) = store.edit { it[darkKey] = style.name }
+    suspend fun setAccent(accent: Accent) = store.edit { it[accentKey] = accent.name }
 
-    suspend fun setWifiOnly(enabled: Boolean) = context.dataStore.edit { it[wifiOnlyKey] = enabled }
-    suspend fun setBufferProfile(profile: BufferProfile) = context.dataStore.edit { it[bufferProfileKey] = profile.name }
-    suspend fun setEqPreset(preset: EqPreset) = context.dataStore.edit { it[eqPresetKey] = preset.name }
-    suspend fun setSpatialAudio(enabled: Boolean) = context.dataStore.edit { it[spatialAudioKey] = enabled }
-    suspend fun setLoudnessNorm(enabled: Boolean) = context.dataStore.edit { it[loudnessNormKey] = enabled }
-    suspend fun setTrackArtwork(enabled: Boolean) = context.dataStore.edit { it[trackArtworkKey] = enabled }
+    suspend fun setWifiOnly(enabled: Boolean) = store.edit { it[wifiOnlyKey] = enabled }
+    suspend fun setBufferProfile(profile: BufferProfile) = store.edit { it[bufferProfileKey] = profile.name }
+    suspend fun setEqPreset(preset: EqPreset) = store.edit { it[eqPresetKey] = preset.name }
+    suspend fun setSpatialAudio(enabled: Boolean) = store.edit { it[spatialAudioKey] = enabled }
+    suspend fun setLoudnessNorm(enabled: Boolean) = store.edit { it[loudnessNormKey] = enabled }
+    suspend fun setTrackArtwork(enabled: Boolean) = store.edit { it[trackArtworkKey] = enabled }
 
     private inline fun <reified T : Enum<T>> String?.toEnum(default: T): T =
         enumValues<T>().firstOrNull { it.name == this } ?: default
