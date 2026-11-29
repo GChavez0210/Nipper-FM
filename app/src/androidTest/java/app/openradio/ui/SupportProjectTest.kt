@@ -63,8 +63,9 @@ class SupportProjectTest {
 
     private fun verifyDialog(theme: ThemeMode) {
         val automation = instrumentation.uiAutomation
-        automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close()
-        automation.executeShellCommand("wm dismiss-keyguard").close()
+        automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").use {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+        }
         val activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, ComponentActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -72,6 +73,10 @@ class SupportProjectTest {
         val optedOut = AtomicBoolean()
         try {
             instrumentation.runOnMainSync {
+                if (android.os.Build.VERSION.SDK_INT >= 27) {
+                    activity.setShowWhenLocked(true)
+                    activity.setTurnScreenOn(true)
+                }
                 activity.setContent {
                     NipperFmTheme(AppearancePrefs(themeMode = theme)) {
                         SupportPrompt(

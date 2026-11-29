@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +23,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import app.openradio.domain.CastStreamSupport
 import com.google.android.gms.cast.MediaError
+import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaQueueItem
 import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
@@ -81,6 +84,8 @@ private class PlayCastAdapter(
     private var activeSession: CastSession? = null
     private var activeRemoteClient: RemoteMediaClient? = null
     private var lastKnownDeviceName: String? = null
+    private var pendingMetadataUpdate: MediaQueueItem? = null
+    private var lastMetadataUpdate: MediaQueueItem? = null
 
     /** Snapshot captured immediately before Local -> Remote transfer to allow recovery on error. */
     private var pendingTransferSnapshot: TransferSnapshot? = null
@@ -122,6 +127,7 @@ private class PlayCastAdapter(
                 remoteHasPlayedCurrentTransfer = true
                 lastReportedErrorKey = null
                 callbacks.onCastPlaybackHealthy()
+                refreshTrackMetadata()
             } else if (playerState == MediaStatus.PLAYER_STATE_IDLE &&
                 status.idleReason == MediaStatus.IDLE_REASON_ERROR
             ) {
@@ -216,6 +222,8 @@ private class PlayCastAdapter(
             return
         }
         activeRemoteClient?.unregisterCallback(remoteClientCallback)
+        pendingMetadataUpdate = null
+        lastMetadataUpdate = null
         activeSession = session
         lastKnownDeviceName = session.castDevice?.friendlyName?.takeIf { it.isNotBlank() }
         activeRemoteClient = session.remoteMediaClient?.also {
@@ -227,6 +235,8 @@ private class PlayCastAdapter(
     private fun detachSession() {
         activeRemoteClient?.unregisterCallback(remoteClientCallback)
         activeRemoteClient = null
+        pendingMetadataUpdate = null
+        lastMetadataUpdate = null
         activeSession = null
         callbacks.onCastSessionChanged(false, null)
     }
@@ -269,10 +279,15 @@ private class PlayCastAdapter(
         lastRemoteSpeed = speed
 
         // Slice large queues so Cast LOAD stays well below the 64 KB Cast namespace message limit.
-        val (castItems, castIndex) = CastStreamSupport.sliceQueueForCast(
+        val (slicedItems, castIndex) = CastStreamSupport.sliceQueueForCast(
             items = playable.items,
             currentIndex = playable.currentIndex,
         )
+        // Attach the currently playing radio song/artist/cover art to the active item so the Cast
+        // receiver renders Song Title upfront -> Artist -> Station right away.
+        val castItems = if (isPodcast) slicedItems else slicedItems.mapIndexed { index, item ->
+            if (index == castIndex) item.withCastTrack(callbacks.currentCastTrackMetadata(item.mediaId)) else item
+        }
 
         val castSpeed = if (isPodcast) {
             speed.coerceIn(RemoteCastPlayer.MIN_SPEED_SUPPORTED, RemoteCastPlayer.MAX_SPEED_SUPPORTED)
@@ -382,6 +397,67 @@ private class PlayCastAdapter(
         }
     }
 
+    private fun MediaItem.withCastTrack(track: CastTrackMetadata?): MediaItem {
+        if (track == null) return this
+        val metadata = mediaMetadata.buildUpon().setTitle(track.title).setArtist(track.artist)
+        track.artworkUrl?.takeIf(CastStreamSupport::isPublicHttpUrl)?.let {
+            metadata.setArtworkUri(it.toUri())
+        }
+        return buildUpon().setTag(track).setMediaMetadata(metadata.build()).build()
+    }
+
+    override fun refreshTrackMetadata() {
+        val client = activeRemoteClient ?: return
+        val status = client.mediaStatus ?: return
+        if (status.playerState != MediaStatus.PLAYER_STATE_PLAYING || pendingMetadataUpdate != null) return
+        val queueItem = status.getQueueItemById(status.currentItemId) ?: return
+        val mediaInfo = queueItem.media ?: return
+        val item = remotePlayer.currentMediaItem ?: return
+        if (item.toStation() == null) return
+        val receiverItem = converter.toMediaItem(queueItem)
+        if (receiverItem.mediaId != item.mediaId ||
+            receiverItem.localConfiguration?.uri != item.localConfiguration?.uri
+        ) return
+
+        val track = callbacks.currentCastTrackMetadata(item.mediaId)
+        if (track == null && !callbacks.hasCastTrackPacket(item.mediaId)) return
+        val metadata = converter.toMediaQueueItem(item.withCastTrack(track)).media?.metadata ?: return
+        if (metadata == mediaInfo.metadata) return
+        val updatedMedia = MediaInfo.Builder(mediaInfo.contentId)
+            .setContentType(mediaInfo.contentType)
+            .setStreamType(mediaInfo.streamType)
+            .setCustomData(mediaInfo.customData)
+            .setMediaTracks(mediaInfo.mediaTracks)
+            .setMetadata(metadata)
+            .apply {
+                mediaInfo.contentUrl?.let { setContentUrl(it) }
+                if (mediaInfo.streamDuration >= 0L) setStreamDuration(mediaInfo.streamDuration)
+            }
+            .build()
+        val updated = MediaQueueItem.Builder(updatedMedia)
+            .setItemId(queueItem.itemId)
+            .setAutoplay(queueItem.autoplay)
+            .setStartTime(queueItem.startTime)
+            .setPlaybackDuration(queueItem.playbackDuration)
+            .setPreloadTime(queueItem.preloadTime)
+            .apply {
+                queueItem.activeTrackIds?.let { setActiveTrackIds(it) }
+                queueItem.customData?.let { setCustomData(it) }
+            }
+            .build()
+        if (updated == lastMetadataUpdate) return
+
+        pendingMetadataUpdate = updated
+        client.queueUpdateItems(arrayOf(updated), null).setResultCallback { result ->
+            if (pendingMetadataUpdate !== updated) return@setResultCallback
+            pendingMetadataUpdate = null
+            if (result.status.isSuccess) {
+                lastMetadataUpdate = updated
+                refreshTrackMetadata()
+            }
+        }
+    }
+
     override fun endCastSession(stopCasting: Boolean) {
         runCatching { cast.endCurrentSession(stopCasting) }
     }
@@ -389,6 +465,8 @@ private class PlayCastAdapter(
     override fun release() {
         activeRemoteClient?.unregisterCallback(remoteClientCallback)
         activeRemoteClient = null
+        pendingMetadataUpdate = null
+        lastMetadataUpdate = null
         activeSession = null
         cast.removeSessionManagerListener(sessionManagerListener)
     }

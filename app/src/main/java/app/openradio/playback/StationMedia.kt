@@ -75,6 +75,8 @@ object SessionKeys {
     const val CMD_DISCONNECT_CAST = "app.openradio.DISCONNECT_CAST"
     const val CMD_PLAY_ON_PHONE = "app.openradio.PLAY_ON_PHONE"
     const val CMD_CLEAR_CAST_ERROR = "app.openradio.CLEAR_CAST_ERROR"
+    const val CMD_PREPARE_SONG_IDENTIFY = "app.openradio.PREPARE_SONG_IDENTIFY"
+    const val CMD_FINISH_SONG_IDENTIFY = "app.openradio.FINISH_SONG_IDENTIFY"
     const val ARG_TRIM_DB = "trim_db"
     const val ARG_MINUTES = "minutes"
     const val ARG_FEED_URL = "feed_url"
