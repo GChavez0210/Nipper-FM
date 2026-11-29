@@ -75,15 +75,25 @@ class TrackInfoPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
         if (p.currentMediaItem?.mediaId != e.mediaId || rawTitle != e.rawTitle || rawArtist != e.rawArtist) {
             return state
         }
-        val enriched = enrich(base, e)
+        val enriched = enrich(base, item?.mediaMetadata, e)
         val tracks = if (p.isCommandAvailable(Player.COMMAND_GET_TRACKS)) p.currentTracks else Tracks.EMPTY
         return state.buildUpon().setPlaylist(p.currentTimeline, tracks, enriched).build()
     }
 
-    private fun enrich(base: MediaMetadata, e: Enrichment): MediaMetadata {
+    private fun enrich(base: MediaMetadata, stationMetadata: MediaMetadata?, e: Enrichment): MediaMetadata {
+        val stationName = stationMetadata?.station ?: base.station
+        val track = e.track
         val builder = base.buildUpon()
-            .setTitle(e.track?.title)
-            .setArtist(e.track?.artist)
+            .setTitle(track?.title)
+            .setDisplayTitle(track?.title ?: stationName ?: base.displayTitle)
+            .setArtist(track?.artist)
+            .setSubtitle(
+                if (track == null) stationMetadata?.subtitle ?: base.subtitle
+                else listOfNotNull(track.artist, stationName).joinToString(" · "),
+            )
+        if (track == null) {
+            builder.setArtworkUri(stationMetadata?.artworkUri ?: base.artworkUri)
+        }
         if (e.track == null || e.clearEmbeddedArtwork) {
             builder.setArtworkData(null, null)
         }

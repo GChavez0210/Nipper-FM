@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import app.openradio.R
 import app.openradio.domain.PlaybackStatus
 import app.openradio.domain.Station
@@ -90,11 +94,18 @@ fun NipperLogo(
     modifier: Modifier = Modifier,
     contentDescription: String? = "Nipper FM",
 ) {
-    val isDark = LocalNeumorphicStyle.current.isDark
+    val painter = if (LocalNeumorphicStyle.current.isDark) {
+        painterResource(R.drawable.nipper_fm_logo)
+    } else {
+        val resources = LocalResources.current
+        val density = resources.displayMetrics.densityDpi
+        remember(resources, density) {
+            val badge = resources.getDrawable(R.drawable.nipper_fm_light_badge, null)
+            BitmapPainter(badge.toBitmap().asImageBitmap())
+        }
+    }
     Image(
-        painter = painterResource(
-            if (isDark) R.drawable.nipper_fm_logo else R.drawable.nipper_fm_logo_light,
-        ),
+        painter = painter,
         contentDescription = contentDescription,
         contentScale = ContentScale.Fit,
         modifier = modifier,

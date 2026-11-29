@@ -1,0 +1,11 @@
+<resources>
+    <string name="supporter_badge">Nipper Fan</string>
+    <string name="supporter_purchase">Become a Fan</string>
+    <string name="supporter_price">One-time purchase · %1$s</string>
+    <string name="supporter_description">If you’re enjoying this app and you’d like to support our work, you can become a Nipper Fan. Your support helps keep the development going and opens the door for future projects.</string>
+    <string name="supporter_pending">Your purchase is pending in Google Play.</string>
+    <string name="supporter_confirming">Confirming your purchase with Google Play…</string>
+    <string name="supporter_loading">Checking Google Play…</string>
+    <string name="supporter_unavailable">The badge is currently unavailable from Google Play.</string>
+    <string name="supporter_retry">Try again</string>
+</resources>

@@ -15,16 +15,23 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.openradio.BuildConfig
+import app.openradio.R
 import app.openradio.ui.components.NipperLogo
+import app.openradio.ui.openSupportPage
 
 @Composable
 internal fun AboutScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -50,5 +57,11 @@ internal fun AboutScreen(onBack: () -> Unit) {
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
+        SupporterBadge.AboutSection()
+        if (BuildConfig.SUPPORT_PROMPT_ENABLED) {
+            OutlinedButton(onClick = { openSupportPage(context) }) {
+                Text(stringResource(R.string.support_project))
+            }
+        }
     }
 }

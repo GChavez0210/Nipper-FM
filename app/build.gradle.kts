@@ -18,6 +18,12 @@ if (hasReleaseSigning) {
     }
 }
 
+// Enable this to show the support reminder and About link in the Play flavor.
+val SUPPORT_PROMPT_ENABLED = true
+
+// Enable this to show the Google Play "Nipper Fan" badge purchase and badges (play flavor only).
+val SUPPORTER_BADGE_ENABLED = false
+
 android {
     namespace = "app.openradio"
     compileSdk = 37
@@ -36,9 +42,26 @@ android {
         create("play") {
             dimension = "distribution"
             isDefault = true
+            val key = providers.gradleProperty("NIPPERFM_PLAY_BILLING_PUBLIC_KEY").orElse("").get().trim()
+            require(key.matches(Regex("[A-Za-z0-9+/=]*"))) {
+                "NIPPERFM_PLAY_BILLING_PUBLIC_KEY must be the Base64 Play licensing public key."
+            }
+            buildConfigField("String", "PLAY_BILLING_PUBLIC_KEY", "\"$key\"")
         }
         create("foss") {
             dimension = "distribution"
+        }
+        configureEach {
+            buildConfigField(
+                "boolean",
+                "SUPPORT_PROMPT_ENABLED",
+                (name == "foss" || SUPPORT_PROMPT_ENABLED).toString(),
+            )
+            buildConfigField(
+                "boolean",
+                "SUPPORTER_BADGE_ENABLED",
+                (name == "play" && SUPPORTER_BADGE_ENABLED).toString(),
+            )
         }
     }
 
@@ -67,6 +90,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {
@@ -89,6 +113,7 @@ ksp {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -108,6 +133,7 @@ dependencies {
     implementation(libs.media3.ui.compose)
     implementation(libs.media3.ui.compose.material3)
     "playImplementation"(libs.media3.cast)
+    "playImplementation"(libs.play.billing)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

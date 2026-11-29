@@ -1,4 +1,5 @@
 <resources>
     <color name="window_bg">#202328</color>
     <color name="ic_launcher_background">#202328</color>
+    <color name="nipper_fm_light_background">#F0F1F1</color>
 </resources>
