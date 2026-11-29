@@ -18,11 +18,12 @@ if (hasReleaseSigning) {
     }
 }
 
-// Enable this to show the support reminder and About link in the Play flavor.
-val SUPPORT_PROMPT_ENABLED = true
-
-// Enable this to show the Google Play "Nipper Fan" badge purchase and badges (play flavor only).
-val SUPPORTER_BADGE_ENABLED = false
+// Base64 Play licensing public key for the play flavor's "Nipper Fan" badge purchases.
+// Pass with -PNIPPERFM_PLAY_BILLING_PUBLIC_KEY=... or set it in ~/.gradle/gradle.properties.
+val playBillingKey = providers.gradleProperty("NIPPERFM_PLAY_BILLING_PUBLIC_KEY").orElse("").get().trim()
+require(playBillingKey.matches(Regex("[A-Za-z0-9+/=]*"))) {
+    "NIPPERFM_PLAY_BILLING_PUBLIC_KEY must be the Base64 Play licensing public key."
+}
 
 android {
     namespace = "app.openradio"
@@ -37,31 +38,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Both distributions share all features, including Google Cast. They differ only in how
+    // listeners can support the project.
     flavorDimensions += "distribution"
     productFlavors {
-        create("play") {
+        // GitHub releases: Buy Me a Coffee support prompt and About link. No Play Billing.
+        create("github") {
             dimension = "distribution"
             isDefault = true
-            val key = providers.gradleProperty("NIPPERFM_PLAY_BILLING_PUBLIC_KEY").orElse("").get().trim()
-            require(key.matches(Regex("[A-Za-z0-9+/=]*"))) {
-                "NIPPERFM_PLAY_BILLING_PUBLIC_KEY must be the Base64 Play licensing public key."
-            }
-            buildConfigField("String", "PLAY_BILLING_PUBLIC_KEY", "\"$key\"")
+            buildConfigField("boolean", "SUPPORT_PROMPT_ENABLED", "true")
+            buildConfigField("boolean", "SUPPORTER_BADGE_ENABLED", "false")
         }
-        create("foss") {
+        // Google Play Store: one-time "Nipper Fan" badge through Play Billing. No external support links.
+        create("play") {
             dimension = "distribution"
-        }
-        configureEach {
-            buildConfigField(
-                "boolean",
-                "SUPPORT_PROMPT_ENABLED",
-                (name == "foss" || SUPPORT_PROMPT_ENABLED).toString(),
-            )
-            buildConfigField(
-                "boolean",
-                "SUPPORTER_BADGE_ENABLED",
-                (name == "play" && SUPPORTER_BADGE_ENABLED).toString(),
-            )
+            buildConfigField("boolean", "SUPPORT_PROMPT_ENABLED", "false")
+            buildConfigField("boolean", "SUPPORTER_BADGE_ENABLED", "true")
+            buildConfigField("String", "PLAY_BILLING_PUBLIC_KEY", "\"$playBillingKey\"")
         }
     }
 
@@ -111,6 +104,18 @@ ksp {
     arg("room.generateKotlin", "true")
 }
 
+// A Play Store build without the billing key would show the badge as unavailable to everyone.
+tasks.configureEach {
+    if (name == "assemblePlayRelease" || name == "bundlePlayRelease") {
+        val hasKey = playBillingKey.isNotEmpty()
+        doFirst {
+            check(hasKey) {
+                "Set NIPPERFM_PLAY_BILLING_PUBLIC_KEY to build a Play Store release."
+            }
+        }
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.browser)
@@ -132,7 +137,7 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.ui.compose)
     implementation(libs.media3.ui.compose.material3)
-    "playImplementation"(libs.media3.cast)
+    implementation(libs.media3.cast)
     "playImplementation"(libs.play.billing)
 
     implementation(libs.room.runtime)

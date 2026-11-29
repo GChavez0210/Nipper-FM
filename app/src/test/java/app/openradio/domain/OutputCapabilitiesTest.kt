@@ -81,9 +81,9 @@ class OutputCapabilitiesTest {
     }
 
     @Test
-    fun defaultsMatchFossBuildWhereCastNeverConnects() {
-        val foss = OutputCapabilities()
-        assertFalse(foss.isCastingRemote)
-        assertTrue(foss.canUseEqualizer && foss.canUseSpectrum && foss.canUseVolumeTrim && foss.supportsSleepFadeOut)
+    fun defaultsToPhoneAudioBeforeAnyCastSession() {
+        val initial = OutputCapabilities()
+        assertFalse(initial.isCastingRemote)
+        assertTrue(initial.canUseEqualizer && initial.canUseSpectrum && initial.canUseVolumeTrim && initial.supportsSleepFadeOut)
     }
 }

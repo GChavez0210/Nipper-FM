@@ -18,7 +18,7 @@ Nipper FM is a native Android internet radio app. It finds stations through [Rad
 - **Adjust sound and appearance.** Swipe through global EQ presets or assign a preset to one station. Choose spatial audio and loudness enhancement where supported, and customize the theme and accent. Tablet and landscape displays can show browsing and Now Playing side by side.
 - **Listen in the car or from the launcher.** Manage up to six ordered Android Auto presets in Favorites. In the car, presets and playlists show as station-logo tiles, and each Collection appears under **Playlists**. In Settings → **Android Auto**, choose what the steering-wheel Play button starts: the last station, the presets, all favorites, or one Collection. Next and previous then move through that list. Pin station shortcuts from Now Playing or set up to three presets independently for each resizable home-screen widget. Use the Quick Settings tile to return to the last station.
 - **Cast to speakers and displays.** Tap the Cast route button in Now Playing to stream stations and podcasts directly to Google Cast devices and speakers. Live radio streams transfer at the live edge, while podcasts preserve playback position. The receiver handles the stream directly while phone notifications, lock screen, and media controls stay synchronized. Phone-only audio features (equalizer, volume trim, live spectrum, and on-device live rewind) are automatically gated while casting.
-- **About Nipper FM.** Open the About page from Settings to see the app logo and an introduction.
+- **About Nipper FM.** Open the About page from Settings to see the app logo and an introduction. GitHub builds include a **Support the project** link to Buy Me a Coffee. The Google Play version offers an optional one-time **Nipper Fan** badge instead.
 - **Back up your setup.** Export favorites, collections, car presets, custom streams, and appearance as JSON. Preview an import before merging or replacing local data.
 
 ## Install
@@ -38,23 +38,27 @@ Nipper FM is a native Android internet radio app. It finds stations through [Rad
 
 The project uses Kotlin, Compose Material 3, Media3, Room, DataStore, Retrofit, OkHttp, kotlinx.serialization, and Coil. It has one Android module, `:app`, with application ID `app.nipperfm`. The minimum Android version is API 26. The project targets API 36 and compiles with API 37.
 
-Nipper FM provides two build flavors under the `distribution` dimension:
-- **`play` (default):** Includes Jetpack Media3 Cast support (`androidx.media3:media3-cast`) for streaming to Google Cast devices and speakers. GitHub releases ship this flavor.
-- **`foss`:** Builds without Google Play services or the proprietary Cast SDK, and without Cast. It isn't published; build it from source if you need it.
+Nipper FM has two build flavors under the `distribution` dimension. Both include every feature, including Google Cast. They differ only in how listeners can support the project:
+
+| Flavor | Distributed through | Support option |
+|---|---|---|
+| **`github`** (default) | GitHub releases and Obtainium | An occasional Buy Me a Coffee prompt and a **Support the project** link on the About page |
+| **`play`** | Google Play Store | An optional one-time **Nipper Fan** badge bought through Google Play Billing |
 
 Use the Gradle wrapper with JDK 17 or newer and install Android SDK platform 37. Android Studio can generate `local.properties` with the SDK location.
 
 ```bash
-# Play flavor (with Google Cast)
-./gradlew :app:testPlayDebugUnitTest :app:lintPlayDebug :app:assemblePlayDebug
-adb install -r app/build/outputs/apk/play/debug/app-play-debug.apk
-
-# FOSS flavor (100% FOSS / F-Droid candidate)
-./gradlew :app:testFossDebugUnitTest :app:lintFossDebug :app:assembleFossDebug
-adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
+./gradlew :app:testGithubDebugUnitTest :app:lintGithubDebug :app:assembleGithubDebug
+adb install -r app/build/outputs/apk/github/debug/app-github-debug.apk
 ```
 
-With multiple devices attached, use `adb devices -l` and specify the serial with `adb -s SERIAL install -r app/build/outputs/apk/play/debug/app-play-debug.apk`. You can also run the `app` configuration from Android Studio.
+With multiple devices attached, use `adb devices -l` and specify the serial with `adb -s SERIAL install -r app/build/outputs/apk/github/debug/app-github-debug.apk`. You can also run the `app` configuration from Android Studio.
+
+The Play Store bundle needs the Base64 licensing public key from Play Console (**Monetize with Play → Monetization setup**) to verify badge purchases. A Play release build fails without it.
+
+```bash
+./gradlew :app:bundlePlayRelease -PNIPPERFM_PLAY_BILLING_PUBLIC_KEY=<key>
+```
 
 ## Architecture
 
@@ -73,6 +77,16 @@ With multiple devices attached, use `adb devices -l` and specify the serial with
 - EQ and spatial audio depend on the device's audio effects. The loudness toggle applies a fixed makeup gain. The spectrum is hidden when live FFT capture is unavailable, and this build does not request microphone access.
 - Scheduled listening uses Android's Alarms & reminders access. Wake-up fallback also requires notifications so it can show a Stop action. Routines skip when another station is playing or Android Auto is connected.
 - Sideloaded builds appear in Android Auto only after enabling **Unknown sources** in Android Auto's developer settings.
+
+## License
+
+Copyright © 2026 Gabriel Chavez.
+
+Nipper FM’s original source code is licensed under the [Apache License, Version 2.0](LICENSE). You may use, modify, and redistribute the code, including commercially, under its terms.
+
+The source license does not grant trademark rights in the Nipper FM name, logos, or other project branding. Section 6 permits customary use when describing the origin of the code and reproducing applicable notices.
+
+Third-party libraries, services, and media remain subject to their respective terms. Keep applicable license texts and notices when distributing builds. All builds include Google Play services components for Google Cast, and the Play Store build also includes Google Play Billing. These components are covered by Google's own terms.
 
 ## Support Nipper FM
 

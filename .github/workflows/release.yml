@@ -43,7 +43,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Unit tests
-        run: ./gradlew :app:testPlayDebugUnitTest --stacktrace
+        run: ./gradlew :app:testGithubDebugUnitTest --stacktrace
 
       - name: Decode signing keystore
         id: signing
@@ -63,13 +63,13 @@ jobs:
           NIPPERFM_STORE_PASSWORD: ${{ secrets.NIPPERFM_STORE_PASSWORD }}
           NIPPERFM_KEY_ALIAS: ${{ secrets.NIPPERFM_KEY_ALIAS }}
           NIPPERFM_KEY_PASSWORD: ${{ secrets.NIPPERFM_KEY_PASSWORD }}
-        # Only the Play (Cast-enabled) flavor is published. The foss flavor is built in CI but not released.
-        run: ./gradlew :app:assemblePlayRelease --stacktrace
+        # GitHub releases ship the github flavor. The play flavor is built locally for the Play Store.
+        run: ./gradlew :app:assembleGithubRelease --stacktrace
 
       - name: Rename APK
         run: |
           mkdir -p dist-release
-          cp app/build/outputs/apk/play/release/*.apk "dist-release/NipperFM-${{ steps.version.outputs.version }}.apk"
+          cp app/build/outputs/apk/github/release/*.apk "dist-release/NipperFM-${{ steps.version.outputs.version }}.apk"
           (cd dist-release && sha256sum *.apk > SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@v4

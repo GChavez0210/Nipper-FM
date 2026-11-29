@@ -38,10 +38,10 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Unit tests
-        run: ./gradlew :app:testPlayDebugUnitTest :app:testFossDebugUnitTest --stacktrace
+        run: ./gradlew :app:testGithubDebugUnitTest :app:testPlayDebugUnitTest --stacktrace
 
       - name: Lint
-        run: ./gradlew :app:lintPlayDebug :app:lintFossDebug --stacktrace
+        run: ./gradlew :app:lintGithubDebug :app:lintPlayDebug --stacktrace
 
       - name: Upload reports
         if: always()
