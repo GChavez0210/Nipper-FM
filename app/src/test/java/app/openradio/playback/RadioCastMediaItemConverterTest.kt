@@ -121,13 +121,71 @@ class RadioCastMediaItemConverterTest {
     }
 
     @Test
-    fun liveStationGetsVisibleReceiverTitle() {
+    fun liveStationGetsVisibleReceiverTitleAndLocation() {
         val media = RadioCastMediaItemConverter().toMediaQueueItem(station.toMediaItem(playable = true)).media!!
+        val meta = media.metadata!!
 
-        assertEquals(
-            "Nipper Jazz",
-            media.metadata?.getString(com.google.android.gms.cast.MediaMetadata.KEY_TITLE),
-        )
+        assertEquals(com.google.android.gms.cast.MediaMetadata.MEDIA_TYPE_MUSIC_TRACK, meta.mediaType)
+        assertEquals("Nipper Jazz", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_TITLE))
+        assertEquals("Dublin, Ireland", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_ARTIST))
+        assertEquals("Dublin, Ireland", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_SUBTITLE))
+    }
+
+    @Test
+    fun liveTrackUsesSongTitleUpfrontThenArtistThenStationAndPublicCover() {
+        val baseItem = station.toMediaItem(playable = true)
+        val itemWithTrack = baseItem.buildUpon()
+            .setMediaMetadata(
+                baseItem.mediaMetadata.buildUpon()
+                    .setTitle("So What")
+                    .setArtist("Miles Davis")
+                    .setArtworkUri(android.net.Uri.parse("https://cdn.example.com/kind-of-blue.jpg"))
+                    .build(),
+            )
+            .build()
+
+        val converter = RadioCastMediaItemConverter()
+        val queueItem = converter.toMediaQueueItem(itemWithTrack)
+        val meta = queueItem.media!!.metadata!!
+
+        assertEquals(com.google.android.gms.cast.MediaMetadata.MEDIA_TYPE_MUSIC_TRACK, meta.mediaType)
+        assertEquals("So What", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_TITLE))
+        assertEquals("Miles Davis", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_ARTIST))
+        assertEquals("Miles Davis", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_ALBUM_ARTIST))
+        assertEquals("Nipper Jazz", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_ALBUM_TITLE))
+        assertEquals("Miles Davis · Nipper Jazz", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_SUBTITLE))
+        assertEquals(listOf("https://cdn.example.com/kind-of-blue.jpg"), artworkUrls(queueItem))
+
+        // Round-trip (both cached and fresh-converter) must keep the clean station identity
+        // without leaking the transient song title or cover into toStation().
+        val restoredCached = converter.toMediaItem(queueItem)
+        assertEquals(station, restoredCached.toStation())
+        assertEquals(baseItem.mediaMetadata.artworkUri, restoredCached.mediaMetadata.artworkUri)
+
+        val restoredFresh = RadioCastMediaItemConverter().toMediaItem(queueItem)
+        assertEquals(station, restoredFresh.toStation())
+        assertEquals("Nipper Jazz", restoredFresh.mediaMetadata.displayTitle?.toString())
+        assertEquals(null, restoredFresh.mediaMetadata.title)
+        assertEquals(null, restoredFresh.mediaMetadata.artist)
+    }
+
+    @Test
+    fun titleOnlyProgrammeOnCastShowsProgrammeUpfrontAndStationSecond() {
+        val baseItem = station.toMediaItem(playable = true)
+        val itemWithShow = baseItem.buildUpon()
+            .setMediaMetadata(
+                baseItem.mediaMetadata.buildUpon()
+                    .setTitle("Late Night Jazz - Live")
+                    .build(),
+            )
+            .setTag(CastTrackMetadata("Late Night Jazz - Live"))
+            .build()
+
+        val meta = RadioCastMediaItemConverter().toMediaQueueItem(itemWithShow).media!!.metadata!!
+
+        assertEquals("Late Night Jazz - Live", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_TITLE))
+        assertEquals("Nipper Jazz", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_ARTIST))
+        assertEquals("Nipper Jazz", meta.getString(com.google.android.gms.cast.MediaMetadata.KEY_SUBTITLE))
     }
 
     // ---- nipperMeta round-trip via Cast customData ---------------------------------------

@@ -27,6 +27,7 @@ import app.openradio.RadioApp
 import app.openradio.domain.BackupPayload
 import app.openradio.domain.BackupStationRecord
 import app.openradio.ui.AppViewModel
+import app.openradio.data.remote.NowPlayingClient
 import app.openradio.data.remote.TrackArtworkClient
 import app.openradio.domain.PodcastEpisodePlayback
 import app.openradio.domain.Station
@@ -272,6 +273,421 @@ class RadioSessionTest {
                 while (browser.mediaMetadata.title?.toString() != "News Bulletin") delay(25)
             }
             assertNull(browser.mediaMetadata.artist)
+        }
+    }
+
+    @Test
+    fun platformMediaMetadataShowsSongTitleUpfrontThenArtistThenStationForAndroidAuto() = withBrowser { browser ->
+        withServer { server ->
+            val station = station(server)
+            val stream = icyStreamBlocks(
+                wav(seconds = 10),
+                mapOf(
+                    0 to "StreamTitle='Fabrizio De André - La città vecchia';",
+                    1 to "StreamTitle='Fabrizio De André - La città vecchia';",
+                    2 to "StreamTitle='Morning Show';",
+                    4 to "StreamTitle='';",
+                ),
+            )
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) =
+                    MockResponse()
+                        .setHeader("Content-Type", "audio/wav")
+                        .setHeader("icy-metaint", ICY_METAINT)
+                        .setBody(Buffer().write(stream))
+            }
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val manager = checkNotNull(app.getSystemService<MediaSessionManager>())
+            fun platformMetadata(): PlatformMediaMetadata? {
+                automation.adoptShellPermissionIdentity("android.permission.MEDIA_CONTENT_CONTROL")
+                return try {
+                    manager.getActiveSessions(null)
+                        .firstOrNull { it.packageName == app.packageName }
+                        ?.metadata
+                } finally {
+                    automation.dropShellPermissionIdentity()
+                }
+            }
+
+            browser.setMediaItem(station.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            awaitPlaying(browser)
+
+            // Song with artist: Song Title upfront, then Artist, then Station.
+            withTimeout(15_000) {
+                while (platformMetadata()?.getString(PlatformMediaMetadata.METADATA_KEY_DISPLAY_TITLE) != "La città vecchia") {
+                    delay(25)
+                }
+            }
+            val songMeta = checkNotNull(platformMetadata())
+            assertEquals("La città vecchia", songMeta.getString(PlatformMediaMetadata.METADATA_KEY_TITLE))
+            assertEquals("La città vecchia", songMeta.getString(PlatformMediaMetadata.METADATA_KEY_DISPLAY_TITLE))
+            assertEquals("Fabrizio De André", songMeta.getString(PlatformMediaMetadata.METADATA_KEY_ARTIST))
+            assertEquals(
+                "Fabrizio De André · Test station",
+                songMeta.getString(PlatformMediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
+            )
+            assertEquals("Test station", songMeta.getString(PlatformMediaMetadata.METADATA_KEY_ALBUM))
+            assertEquals("Test station", songMeta.getString(PlatformMediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION))
+
+            // Title-only programme: Programme upfront, Station second, no stale artist.
+            withTimeout(15_000) {
+                while (platformMetadata()?.getString(PlatformMediaMetadata.METADATA_KEY_DISPLAY_TITLE) != "Morning Show") {
+                    delay(25)
+                }
+            }
+            val showMeta = checkNotNull(platformMetadata())
+            assertEquals("Morning Show", showMeta.getString(PlatformMediaMetadata.METADATA_KEY_TITLE))
+            assertNull(showMeta.getString(PlatformMediaMetadata.METADATA_KEY_ARTIST))
+            assertEquals("Test station", showMeta.getString(PlatformMediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE))
+            assertEquals("Test station", showMeta.getString(PlatformMediaMetadata.METADATA_KEY_ALBUM))
+
+            // Blank ICY clear: reverts cleanly to station name with null title/artist.
+            withTimeout(15_000) {
+                while (platformMetadata()?.getString(PlatformMediaMetadata.METADATA_KEY_DISPLAY_TITLE) != "Test station") {
+                    delay(25)
+                }
+            }
+            val clearedMeta = checkNotNull(platformMetadata())
+            assertNull(clearedMeta.getString(PlatformMediaMetadata.METADATA_KEY_TITLE))
+            assertNull(clearedMeta.getString(PlatformMediaMetadata.METADATA_KEY_ARTIST))
+        }
+    }
+
+    @Test
+    fun hlsId3TxxxAndPrivFramesUpdateTrackClearOnAdAndLogTimedMetadata() = withBrowser { browser ->
+        withServer { server ->
+            val logo = "http://127.0.0.1:${server.port}/logo.png"
+            val cover = "http://127.0.0.1:${server.port}/deejay-cover.jpg"
+            val playlist = buildString {
+                appendLine("#EXTM3U")
+                appendLine("#EXT-X-VERSION:3")
+                appendLine("#EXT-X-TARGETDURATION:1")
+                appendLine("#EXT-X-MEDIA-SEQUENCE:0")
+                repeat(8) { index ->
+                    appendLine("#EXTINF:1.0,")
+                    appendLine("seg-$index.aac")
+                }
+                appendLine("#EXT-X-ENDLIST")
+            }
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    if (path == "/txxx.m3u8") {
+                        return MockResponse()
+                            .setHeader("Content-Type", "application/vnd.apple.mpegurl")
+                            .setBody(playlist)
+                    }
+                    val idx = Regex("seg-(\\d+)\\.aac").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    val tag = when {
+                        idx < 2 -> id3TagWithCustomFrames(
+                            pts90k = idx * 90_000L,
+                            txxx = listOf(
+                                "cue_type" to "track",
+                                "cue_title" to "Sex on fire",
+                                "track_artist_name" to "KINGS OF LEON",
+                                "track_artwork_url" to cover,
+                            ),
+                        )
+                        idx < 4 -> id3TagWithCustomFrames(
+                            pts90k = idx * 90_000L,
+                            txxx = listOf(
+                                "cue_type" to "ad",
+                                "cue_title" to "Commercial Break",
+                            ),
+                        )
+                        else -> id3TagWithCustomFrames(
+                            pts90k = idx * 90_000L,
+                            priv = listOf(
+                                "com.example.meta" to """{"type":"speech","program_name":"Deejay Chiama Italia"}""".toByteArray(),
+                            ),
+                        )
+                    }
+                    val seg = Buffer().write(tag)
+                    repeat(43) { seg.write(ADTS_SILENT_FRAME) }
+                    return MockResponse().setHeader("Content-Type", "audio/aac").setBody(seg)
+                }
+            }
+            val station = station(server).copy(
+                streamUrl = "http://127.0.0.1:${server.port}/txxx.m3u8",
+                faviconUrl = logo,
+                isHls = true,
+            )
+            browser.setMediaItem(station.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            awaitPlaying(browser)
+
+            // TXXX track frame sets song, artist, and cover URL.
+            withTimeout(15_000) {
+                while (browser.mediaMetadata.title?.toString() != "Sex on fire") delay(25)
+            }
+            assertEquals("KINGS OF LEON", browser.mediaMetadata.artist?.toString())
+            assertEquals(cover, browser.mediaMetadata.artworkUri?.toString())
+
+            // TXXX ad cue clears the stale song and cover art.
+            withTimeout(15_000) {
+                while (browser.mediaMetadata.title != null) delay(25)
+            }
+            assertNull(browser.mediaMetadata.artist)
+            assertEquals(logo, browser.mediaMetadata.artworkUri?.toString())
+
+            // PRIV speech JSON sets the programme name with no artist.
+            withTimeout(15_000) {
+                while (browser.mediaMetadata.title?.toString() != "Deejay Chiama Italia") delay(25)
+            }
+            assertNull(browser.mediaMetadata.artist)
+
+            // Timed metadata diagnostic entries were logged (without Apple PTS spam).
+            delay(200)
+            val logged = app.container.errorLog.entries()
+                .filter { it.stationId == station.id && it.event == "Timed metadata" }
+            assertTrue("Expected timed metadata entries, got $logged", logged.isNotEmpty())
+            assertTrue(logged.any { it.detail.orEmpty().contains("TXXX[cue_title]=Sex on fire") })
+            assertTrue(logged.none { it.detail.orEmpty().contains("transportStreamTimestamp") })
+        }
+    }
+
+    @Test
+    fun hlsExtInfAttributesUpdateTrackAndEmptySegmentClearsStaleSong() = withBrowser { browser ->
+        withServer { server ->
+            val logo = "http://127.0.0.1:${server.port}/logo.png"
+            val playlistCalls = java.util.concurrent.atomic.AtomicInteger(0)
+            val switchToTalk = AtomicBoolean(false)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    if (path == "/extinf.m3u8") {
+                        val seq = playlistCalls.getAndIncrement()
+                        val talk = switchToTalk.get()
+                        val body = buildString {
+                            appendLine("#EXTM3U")
+                            appendLine("#EXT-X-VERSION:3")
+                            appendLine("#EXT-X-TARGETDURATION:1")
+                            appendLine("#EXT-X-MEDIA-SEQUENCE:$seq")
+                            repeat(4) { offset ->
+                                val id = seq + offset
+                                if (talk) {
+                                    appendLine("#EXTINF:1.0,")
+                                } else {
+                                    appendLine("""#EXTINF:1.0,title="So What",artist="Miles Davis"""")
+                                }
+                                appendLine("live-$id.aac")
+                            }
+                        }
+                        return MockResponse()
+                            .setHeader("Content-Type", "application/vnd.apple.mpegurl")
+                            .setBody(body)
+                    }
+                    val idx = Regex("live-(\\d+)\\.aac").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    val tag = id3Tag(pts90k = idx * 90_000L, title = null, artist = null)
+                    val seg = Buffer().write(tag)
+                    repeat(43) { seg.write(ADTS_SILENT_FRAME) }
+                    return MockResponse().setHeader("Content-Type", "audio/aac").setBody(seg)
+                }
+            }
+            val station = station(server).copy(
+                streamUrl = "http://127.0.0.1:${server.port}/extinf.m3u8",
+                faviconUrl = logo,
+                isHls = true,
+            )
+            browser.setMediaItem(station.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            awaitPlaying(browser)
+
+            withTimeout(15_000) {
+                while (browser.mediaMetadata.title?.toString() != "So What") delay(25)
+            }
+            assertEquals("Miles Davis", browser.mediaMetadata.artist?.toString())
+
+            // Switch live playlist segments to empty #EXTINF (talk segment): stale song clears.
+            switchToTalk.set(true)
+            withTimeout(15_000) {
+                while (browser.mediaMetadata.title != null) delay(25)
+            }
+            assertNull(browser.mediaMetadata.artist)
+            assertEquals("Test station", browser.mediaMetadata.displayTitle?.toString())
+        }
+    }
+
+    @Test
+    fun externalNowPlayingPollerReadsRadioDeejayAndIcecastStatusJson() = withBrowser { browser ->
+        withServer { server ->
+            val originalClient = app.container.nowPlayingClient
+            val logo = "http://127.0.0.1:${server.port}/logo.png"
+            val cover = "http://127.0.0.1:${server.port}/deejay.jpg"
+            val deejayTalk = AtomicBoolean(false)
+            val wavBytes = wav(seconds = 12)
+            val hlsPlaylist = buildString {
+                appendLine("#EXTM3U")
+                appendLine("#EXT-X-VERSION:3")
+                appendLine("#EXT-X-TARGETDURATION:1")
+                appendLine("#EXT-X-MEDIA-SEQUENCE:0")
+                repeat(10) { i ->
+                    appendLine("#EXTINF:1.0,")
+                    appendLine("dj-$i.aac")
+                }
+                appendLine("#EXT-X-ENDLIST")
+            }
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        path.startsWith("/deejay-api") -> {
+                            val time = if (deejayTalk.get()) "2026-11-29 18:47:00" else "2026-11-29 18:40:10"
+                            MockResponse().setBody(
+                                """
+                                {
+                                  "success": true,
+                                  "time": "$time",
+                                  "result": {
+                                    "programName": "Umberto e Damiano",
+                                    "datePlay": "2026-11-29 18:39:44",
+                                    "artist": "KINGS OF LEON",
+                                    "title": "Sex on fire",
+                                    "coverUrl": "$cover"
+                                  }
+                                }
+                                """.trimIndent(),
+                            )
+                        }
+                        path == "/deejay.m3u8" -> MockResponse()
+                            .setHeader("Content-Type", "application/vnd.apple.mpegurl")
+                            .setBody(hlsPlaylist)
+                        path.startsWith("/dj-") -> {
+                            val idx = Regex("dj-(\\d+)\\.aac").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            val tag = id3Tag(pts90k = idx * 90_000L, title = null, artist = null)
+                            val seg = Buffer().write(tag)
+                            repeat(43) { seg.write(ADTS_SILENT_FRAME) }
+                            MockResponse().setHeader("Content-Type", "audio/aac").setBody(seg)
+                        }
+                        path == "/status-json.xsl" -> MockResponse().setBody(
+                            """
+                            {
+                              "icestats": {
+                                "source": {
+                                  "listenurl": "http://127.0.0.1:${server.port}/icecast.wav",
+                                  "title": "Radiohead - Reckoner"
+                                }
+                              }
+                            }
+                            """.trimIndent(),
+                        )
+                        else -> audioResponse(wavBytes)
+                    }
+                }
+            }
+
+            try {
+                app.container.nowPlayingClient = NowPlayingClient(
+                    http = app.container.httpClient,
+                    radioDeejayUrl = "http://127.0.0.1:${server.port}/deejay-api",
+                    initialDelayOverrideMs = 50L,
+                    pollIntervalOverrideMs = 200L,
+                )
+
+                // 1. Radio Deejay: fresh song -> stale talk segment falls back to programme name.
+                val deejay = Station(
+                    id = "custom:deejay-${UUID.randomUUID()}",
+                    name = "Radio Deejay",
+                    streamUrl = "http://127.0.0.1:${server.port}/deejay.m3u8",
+                    faviconUrl = logo,
+                    country = "Italy",
+                    countryCode = "IT",
+                    isHls = true,
+                    isCustom = true,
+                )
+                browser.setMediaItem(deejay.toMediaItem(playable = true))
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+
+                withTimeout(15_000) {
+                    while (browser.mediaMetadata.title?.toString() != "Sex on fire") delay(25)
+                }
+                assertEquals("KINGS OF LEON", browser.mediaMetadata.artist?.toString())
+                assertEquals(cover, browser.mediaMetadata.artworkUri?.toString())
+
+                deejayTalk.set(true)
+                withTimeout(15_000) {
+                    while (browser.mediaMetadata.title?.toString() != "Umberto e Damiano") delay(25)
+                }
+                assertNull(browser.mediaMetadata.artist)
+                assertEquals(logo, browser.mediaMetadata.artworkUri?.toString())
+
+                // 2. Non-ICY stream falls back to Icecast /status-json.xsl.
+                val icecast = station(server).copy(
+                    name = "Icecast Test",
+                    streamUrl = "http://127.0.0.1:${server.port}/icecast.wav",
+                    faviconUrl = logo,
+                )
+                browser.setMediaItem(icecast.toMediaItem(playable = true))
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+
+                withTimeout(15_000) {
+                    while (browser.mediaMetadata.title?.toString() != "Reckoner") delay(25)
+                }
+                assertEquals("Radiohead", browser.mediaMetadata.artist?.toString())
+            } finally {
+                app.container.nowPlayingClient = originalClient
+            }
+        }
+    }
+
+    @Test
+    fun songIdentifyAllowsPlaybackCaptureAndPreservesPlaybackDuringFocusGraceWindow() = withBrowser { browser ->
+        withServer { server ->
+            val audio = wav(seconds = 20)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = audioResponse(audio)
+            }
+            val station = station(server)
+            browser.setMediaItem(station.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            awaitPlaying(browser)
+
+            // Playback explicitly allows internal capture for Pop-Up Shazam / AudioPlaybackCapture.
+            assertEquals(
+                androidx.media3.common.C.ALLOW_CAPTURE_BY_ALL,
+                browser.audioAttributes.allowedCapturePolicy,
+            )
+
+            val prepare = browser.sendCustomCommand(
+                SessionCommand(SessionKeys.CMD_PREPARE_SONG_IDENTIFY, Bundle.EMPTY),
+                Bundle.EMPTY,
+            ).await()
+            assertEquals(SessionResult.RESULT_SUCCESS, prepare.resultCode)
+
+            // Simulate a song recognizer requesting transient audio focus while listening.
+            val audioManager = checkNotNull(app.getSystemService<android.media.AudioManager>())
+            val focusRequest = android.media.AudioFocusRequest.Builder(
+                android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE,
+            )
+                .setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .build()
+            try {
+                audioManager.requestAudioFocus(focusRequest)
+                delay(400)
+                // Nipper FM must keep playing during the identify grace window so the recognizer hears audio.
+                assertTrue("Expected radio to stay playing during song-identify grace window", browser.isPlaying)
+            } finally {
+                audioManager.abandonAudioFocusRequest(focusRequest)
+                val finish = browser.sendCustomCommand(
+                    SessionCommand(SessionKeys.CMD_FINISH_SONG_IDENTIFY, Bundle.EMPTY),
+                    Bundle.EMPTY,
+                ).await()
+                assertEquals(SessionResult.RESULT_SUCCESS, finish.resultCode)
+            }
         }
     }
 
@@ -1172,6 +1588,45 @@ class RadioSessionTest {
         }
         if (artist != null) {
             writeId3Frame(frames, "TPE1", byteArrayOf(0x03) + artist.toByteArray(Charsets.UTF_8))
+        }
+        val body = frames.toByteArray()
+        return java.io.ByteArrayOutputStream().apply {
+            write("ID3".toByteArray(Charsets.US_ASCII))
+            write(byteArrayOf(0x04, 0x00, 0x00))
+            write(synchsafe(body.size))
+            write(body)
+        }.toByteArray()
+    }
+
+    /** Builds an ID3v2.4 tag with HLS transport timestamp plus custom TXXX and PRIV frames. */
+    private fun id3TagWithCustomFrames(
+        pts90k: Long,
+        txxx: List<Pair<String, String>> = emptyList(),
+        priv: List<Pair<String, ByteArray>> = emptyList(),
+    ): ByteArray {
+        val frames = java.io.ByteArrayOutputStream()
+        val ptsPayload = java.io.ByteArrayOutputStream().apply {
+            write("com.apple.streaming.transportStreamTimestamp".toByteArray(Charsets.US_ASCII))
+            write(0)
+            write(ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).putLong(pts90k).array())
+        }.toByteArray()
+        writeId3Frame(frames, "PRIV", ptsPayload)
+        for ((desc, value) in txxx) {
+            val payload = java.io.ByteArrayOutputStream().apply {
+                write(0x03) // UTF-8
+                write(desc.toByteArray(Charsets.UTF_8))
+                write(0)
+                write(value.toByteArray(Charsets.UTF_8))
+            }.toByteArray()
+            writeId3Frame(frames, "TXXX", payload)
+        }
+        for ((owner, data) in priv) {
+            val payload = java.io.ByteArrayOutputStream().apply {
+                write(owner.toByteArray(Charsets.ISO_8859_1))
+                write(0)
+                write(data)
+            }.toByteArray()
+            writeId3Frame(frames, "PRIV", payload)
         }
         val body = frames.toByteArray()
         return java.io.ByteArrayOutputStream().apply {

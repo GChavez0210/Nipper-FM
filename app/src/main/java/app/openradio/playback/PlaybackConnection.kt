@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import app.openradio.domain.CastErrorDetail
 import app.openradio.domain.FailureKind
@@ -30,6 +31,7 @@ import app.openradio.domain.TrackInfoParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.guava.await
 
 data class SignalInfo(
     val codec: String? = null,
@@ -324,6 +326,26 @@ class PlaybackConnection(private val context: Context) {
     fun clearCastError() = withController { c ->
         c.sendCustomCommand(
             SessionCommand(SessionKeys.CMD_CLEAR_CAST_ERROR, Bundle.EMPTY),
+            Bundle.EMPTY,
+        )
+    }
+
+    /**
+     * Briefly relaxes audio-focus pausing so an external song-recognition app (Shazam, SoundHound,
+     * Google Song Search) can listen while the current live station keeps playing.
+     */
+    suspend fun prepareForSongIdentification(): Boolean {
+        val c = controller ?: return false
+        return c.sendCustomCommand(
+            SessionCommand(SessionKeys.CMD_PREPARE_SONG_IDENTIFY, Bundle.EMPTY),
+            Bundle.EMPTY,
+        ).await().resultCode == SessionResult.RESULT_SUCCESS
+    }
+
+    /** Restores normal audio-focus handling once the user returns from a song-recognition app. */
+    fun finishSongIdentification() = withController { c ->
+        c.sendCustomCommand(
+            SessionCommand(SessionKeys.CMD_FINISH_SONG_IDENTIFY, Bundle.EMPTY),
             Bundle.EMPTY,
         )
     }

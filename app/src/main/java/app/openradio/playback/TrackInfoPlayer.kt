@@ -8,11 +8,18 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import app.openradio.domain.TrackInfo
+import app.openradio.domain.TrackInfoParser
 
 /**
- * The player the media session exposes. It forwards everything to ExoPlayer but rewrites the
- * current metadata so the phone, notification, lock screen, and Android Auto show the artist and
- * song as separate fields, plus cover art when one was found.
+ * The player the media session exposes. It forwards everything to ExoPlayer / CastPlayer but
+ * rewrites the current metadata so the phone, notification, lock screen, and Android Auto all
+ * present the same hierarchy as Now Playing:
+ *
+ * - Primary / upfront (`title`, `displayTitle`): song title (or programme name, else station name)
+ * - Secondary (`artist`, `subtitle`): artist (with station on 2-line car screens as `"Artist · Station"`,
+ *   or station name alone when there is no artist)
+ * - Tertiary (`albumTitle`, `description`): station name (shown on 3-line car clusters, AAOS, and
+ *   Bluetooth AVRCP when an artist is present)
  *
  * Only the player-level metadata changes. Each media item keeps the station's own metadata, so
  * the station logo and name still identify the station everywhere else.
@@ -68,14 +75,28 @@ class TrackInfoPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
             val tracks = if (p.isCommandAvailable(Player.COMMAND_GET_TRACKS)) p.currentTracks else Tracks.EMPTY
             return state.buildUpon().setPlaylist(p.currentTimeline, tracks, metadata).build()
         }
-        val e = enrichment ?: return state
         val rawTitle = base.title?.toString()?.trim().orEmpty()
         val rawArtist = base.artist?.toString()?.trim().orEmpty()
-        // A stale enrichment (the stream moved on to the next song or station) is ignored until updated.
-        if (p.currentMediaItem?.mediaId != e.mediaId || rawTitle != e.rawTitle || rawArtist != e.rawArtist) {
-            return state
+        val e = enrichment
+        val effective = when {
+            e != null && item?.mediaId == e.mediaId && rawTitle == e.rawTitle && rawArtist == e.rawArtist -> e
+            // Never leak a stale station-name displayTitle to Android Auto if ExoPlayer already
+            // populated base.title/artist before RadioService pushed its Enrichment.
+            rawTitle.isNotEmpty() || rawArtist.isNotEmpty() -> {
+                val stationName = item?.mediaMetadata?.station?.toString() ?: base.station?.toString()
+                val parsed = TrackInfoParser.parse(rawTitle, rawArtist, stationName)
+                Enrichment(
+                    mediaId = item?.mediaId,
+                    rawTitle = rawTitle,
+                    rawArtist = rawArtist,
+                    track = parsed,
+                    artworkUri = null,
+                    clearEmbeddedArtwork = parsed == null,
+                )
+            }
+            else -> return state
         }
-        val enriched = enrich(base, item?.mediaMetadata, e)
+        val enriched = enrich(base, item?.mediaMetadata, effective)
         val tracks = if (p.isCommandAvailable(Player.COMMAND_GET_TRACKS)) p.currentTracks else Tracks.EMPTY
         return state.buildUpon().setPlaylist(p.currentTimeline, tracks, enriched).build()
     }
@@ -83,6 +104,7 @@ class TrackInfoPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
     private fun enrich(base: MediaMetadata, stationMetadata: MediaMetadata?, e: Enrichment): MediaMetadata {
         val stationName = stationMetadata?.station ?: base.station
         val track = e.track
+        val hasArtist = !track?.artist.isNullOrBlank()
         val builder = base.buildUpon()
             .setTitle(track?.title)
             .setDisplayTitle(track?.title ?: stationName ?: base.displayTitle)
@@ -91,6 +113,10 @@ class TrackInfoPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
                 if (track == null) stationMetadata?.subtitle ?: base.subtitle
                 else listOfNotNull(track.artist, stationName).joinToString(" · "),
             )
+            // Populate albumTitle (Bluetooth AVRCP / legacy) and description (AAOS / car clusters)
+            // with the station name so 3-line displays show Song Title -> Artist -> Station.
+            .setAlbumTitle(if (track != null) stationName else null)
+            .setDescription(if (hasArtist) stationName else null)
         if (track == null) {
             builder.setArtworkUri(stationMetadata?.artworkUri ?: base.artworkUri)
         }

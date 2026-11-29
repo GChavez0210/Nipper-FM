@@ -29,8 +29,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Metadata
 import androidx.media3.common.Timeline
+import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.extractor.metadata.emsg.EventMessage
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.extractor.metadata.id3.ApicFrame
+import androidx.media3.extractor.metadata.id3.PrivFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.core.net.toUri
 import androidx.media3.common.MimeTypes
@@ -63,6 +67,7 @@ import androidx.media3.session.SessionResult
 import app.openradio.MainActivity
 import app.openradio.R
 import app.openradio.RadioApp
+import app.openradio.data.remote.NowPlayingClient
 import app.openradio.data.remote.RadioBrowserClient
 import app.openradio.data.remote.TrackArtworkClient
 import app.openradio.domain.TrackInfoParser
@@ -71,20 +76,27 @@ import app.openradio.domain.BufferProfile
 import app.openradio.domain.CarPlaylists
 import app.openradio.domain.CarPrefs
 import app.openradio.domain.CarQueue
+import app.openradio.domain.CastStreamSupport
 import app.openradio.domain.ErrorLogEntry
 import app.openradio.domain.EqPreset
+import app.openradio.domain.ExtInfOutcome
+import app.openradio.domain.ExternalNowPlayingEndpoint
 import app.openradio.domain.FailureKind
+import app.openradio.domain.HlsMetadataParser
+import app.openradio.domain.NowPlayingResult
 import app.openradio.domain.PlaybackErrorClassifier
 import app.openradio.domain.PlaybackPrefs
 import app.openradio.domain.PlaybackStatus
 import app.openradio.domain.PlaybackStatusRules
 import app.openradio.domain.PodcastEpisodePlayback
+import app.openradio.domain.RawId3Frame
 import app.openradio.domain.RecoveryPhase
 import app.openradio.domain.ReconnectController
 import app.openradio.domain.SleepTimer
 import app.openradio.domain.Station
 import app.openradio.domain.StreamFeed
 import app.openradio.domain.StreamUrlPreference
+import app.openradio.domain.TimedMetadataSummary
 import app.openradio.ShortcutPublisher
 import app.openradio.tile.LastStationTileService
 import java.util.concurrent.atomic.AtomicLong
@@ -136,10 +148,24 @@ class RadioService : MediaLibraryService() {
 
     private val castCallbacks = object : CastHostCallbacks {
         override fun onCastSessionChanged(isRemote: Boolean, deviceName: String?) {
+            if (isCastingRemote != isRemote) {
+                cancelExternalNowPlayingPoller()
+                hasInBandTrackMetadata = false
+                hadExtInfTrackMetadata = false
+                lastExtInfSignature = null
+            }
             isCastingRemote = isRemote
+            if (isRemote && ::castAdapter.isInitialized) {
+                val item = activePlayer.currentMediaItem
+                val station = item?.toStation()
+                if (item != null && station != null && activePlayer.isPlaying) {
+                    maybeStartExternalNowPlayingPoller(item, station)
+                }
+            }
             castDeviceName = deviceName
             if (isRemote) {
                 cancelHeadsetResume()
+                restoreAudioFocusHandling()
                 timeShiftProcessor.resetBuffer()
                 castError = null
             }
@@ -199,14 +225,51 @@ class RadioService : MediaLibraryService() {
                 publishExtras()
             }
         }
+
+        override fun hasCastTrackPacket(mediaId: String): Boolean = latestTrackPacket?.mediaId == mediaId
+
+        override fun currentCastTrackMetadata(mediaId: String): CastTrackMetadata? {
+            if (MediaIds.isPodcast(mediaId)) return null
+            if (activePlayer.currentMediaItem?.mediaId != mediaId) return null
+            val track = currentTrack() ?: return null
+            val artUrl = sessionPlayer.enrichment
+                ?.takeIf { it.mediaId == mediaId && it.track == track }
+                ?.artworkUri
+                ?.toString()
+                ?.takeIf(CastStreamSupport::isPublicHttpUrl)
+                ?: latestTrackPacket
+                    ?.takeIf { it.mediaId == mediaId }
+                    ?.streamArtUrl
+                    ?.takeIf(CastStreamSupport::isPublicHttpUrl)
+            return CastTrackMetadata(
+                title = track.title,
+                artist = track.artist,
+                artworkUrl = artUrl,
+            )
+        }
     }
 
     /** What the session exposes: active player with artist, song, and cover art split out of stream metadata. */
     private lateinit var sessionPlayer: TrackInfoPlayer
     private var session: MediaLibrarySession? = null
     private val artworkClient get() = container.artworkClient
+    private val nowPlayingClient get() = container.nowPlayingClient
     private var artworkJob: Job? = null
+    private var enrichedStreamArtwork: android.net.Uri? = null
     private var podcastArtworkJob: Job? = null
+    private var externalNowPlayingJob: Job? = null
+    private var songIdentifyFocusJob: Job? = null
+    private var songIdentifyFocusRelaxed = false
+    private val radioAudioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_ALL)
+        .build()
+    private var hasInBandTrackMetadata = false
+    private var hadExtInfTrackMetadata = false
+    private var lastExtInfSignature: String? = null
+    private val loggedMetadataSignatures = HashSet<String>()
+    private var loggedMetadataCount = 0
     private lateinit var bitmapLoader: FallbackArtworkBitmapLoader
     private var currentPodcast: PodcastEpisodePlayback? = null
     private var podcastProgressJob: Job? = null
@@ -216,9 +279,9 @@ class RadioService : MediaLibraryService() {
     private var lastPodcastHttpStatus: Int? = null
 
     /**
-     * Most recent ICY or ID3 track packet seen for the current station. Keeping the exact packet
-     * prevents ExoPlayer's cumulative ID3 metadata merging from leaking an older track's artist
-     * or embedded cover onto a newer title-only track.
+     * Most recent ICY, ID3, HLS `#EXTINF`, or out-of-band track packet seen for the current
+     * station. Keeping the exact packet prevents ExoPlayer's cumulative ID3 metadata merging from
+     * leaking an older track's artist or embedded cover onto a newer title-only track.
      */
     private data class TrackPacket(
         val mediaId: String?,
@@ -226,6 +289,7 @@ class RadioService : MediaLibraryService() {
         val artist: String?,
         val streamArtUrl: String?,
         val hasEmbeddedArt: Boolean,
+        val preParsed: Boolean = false,
     )
 
     private var latestTrackPacket: TrackPacket? = null
@@ -375,7 +439,7 @@ class RadioService : MediaLibraryService() {
             .setSeekBackIncrementMs(PODCAST_SEEK_BACK_MS)
             .setSeekForwardIncrementMs(PODCAST_SEEK_FORWARD_MS)
             .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                radioAudioAttributes,
                 /* handleAudioFocus = */ true,
             )
             .setHandleAudioBecomingNoisy(true)
@@ -705,6 +769,13 @@ class RadioService : MediaLibraryService() {
             trackPacketUpdated = false
             artworkJob?.cancel()
             podcastArtworkJob?.cancel()
+            cancelExternalNowPlayingPoller()
+            restoreAudioFocusHandling()
+            hasInBandTrackMetadata = false
+            hadExtInfTrackMetadata = false
+            lastExtInfSignature = null
+            loggedMetadataSignatures.clear()
+            loggedMetadataCount = 0
             sessionPlayer.updateEnrichment(null)
             sessionPlayer.updatePodcastArtwork(null)
             timeShiftProcessor.resetBuffer()
@@ -762,6 +833,7 @@ class RadioService : MediaLibraryService() {
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             updateTimeShiftMode()
+            readHlsExtInfMetadata()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -834,6 +906,7 @@ class RadioService : MediaLibraryService() {
                 return
             }
             if (!isPlaying) {
+                cancelExternalNowPlayingPoller()
                 flushUsage()
                 updateWidget()
                 return
@@ -857,6 +930,8 @@ class RadioService : MediaLibraryService() {
             updateTimeShiftMode()
             val item = activePlayer.currentMediaItem ?: return
             val station = item.toStation() ?: return
+            readHlsExtInfMetadata()
+            maybeStartExternalNowPlayingPoller(item, station)
             updateWidget()
             if (recordedStationId == item.mediaId) return
             recordedStationId = item.mediaId
@@ -874,6 +949,11 @@ class RadioService : MediaLibraryService() {
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
+            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) && player.isPlaying) {
+                val item = player.currentMediaItem
+                val station = item?.toStation()
+                if (item != null && station != null) maybeStartExternalNowPlayingPoller(item, station)
+            }
             if (events.contains(Player.EVENT_MEDIA_METADATA_CHANGED) || trackPacketUpdated) {
                 trackPacketUpdated = false
                 onTrackMetadataUpdated()
@@ -881,18 +961,25 @@ class RadioService : MediaLibraryService() {
         }
 
         override fun onMetadata(metadata: Metadata) {
-            val mediaId = player.currentMediaItem?.mediaId ?: return
+            val item = activePlayer.currentMediaItem ?: return
+            val mediaId = item.mediaId
             if (MediaIds.isPodcast(mediaId)) return
+            val station = item.toStation()
+            logTimedMetadata(metadata)
+
             var icy: IcyInfo? = null
             var id3Title: String? = null
             var id3Artist: String? = null
+            var hasId3TitleFrame = false
             var hasId3TrackFrame = false
             var hasApic = false
+            val customId3Frames = ArrayList<RawId3Frame>()
             for (i in 0 until metadata.length()) {
                 when (val entry = metadata.get(i)) {
                     is IcyInfo -> icy = entry
                     is TextInformationFrame -> when (entry.id) {
                         "TIT2", "TT2" -> {
+                            hasId3TitleFrame = true
                             hasId3TrackFrame = true
                             id3Title = entry.values.firstOrNull()
                         }
@@ -900,11 +987,15 @@ class RadioService : MediaLibraryService() {
                             hasId3TrackFrame = true
                             id3Artist = entry.values.firstOrNull()
                         }
+                        "TXXX" -> customId3Frames += RawId3Frame.Txxx(entry.description, entry.values)
                     }
+                    is PrivFrame -> customId3Frames += RawId3Frame.Priv(entry.owner, entry.privateData)
                     is ApicFrame -> hasApic = true
                 }
             }
             if (icy != null) {
+                hasInBandTrackMetadata = true
+                cancelExternalNowPlayingPoller()
                 val url = icy.url?.trim()?.takeIf(::looksLikeImageUrl)
                 latestTrackPacket = TrackPacket(
                     mediaId = mediaId,
@@ -916,18 +1007,46 @@ class RadioService : MediaLibraryService() {
                 trackPacketUpdated = true
                 return
             }
+            val parsedCustom = HlsMetadataParser.parseId3Frames(customId3Frames, station?.name)
+            if (parsedCustom != null) {
+                hasInBandTrackMetadata = true
+                cancelExternalNowPlayingPoller()
+                val resolvedTrack = parsedCustom.track
+                val effectiveArtist = if (resolvedTrack == null || parsedCustom.isProgramme) {
+                    resolvedTrack?.artist
+                } else {
+                    resolvedTrack.artist ?: id3Artist?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                latestTrackPacket = TrackPacket(
+                    mediaId = mediaId,
+                    title = resolvedTrack?.title,
+                    artist = effectiveArtist,
+                    streamArtUrl = parsedCustom.artworkUrl,
+                    hasEmbeddedArt = resolvedTrack != null && hasApic && parsedCustom.artworkUrl == null,
+                    preParsed = true,
+                )
+                trackPacketUpdated = true
+                return
+            }
             if (hasId3TrackFrame || hasApic) {
                 val prev = latestTrackPacket?.takeIf { it.mediaId == mediaId }
-                val effectiveTitle = if (id3Title != null) id3Title else prev?.title
+                if (hasId3TitleFrame) {
+                    hasInBandTrackMetadata = true
+                    cancelExternalNowPlayingPoller()
+                } else if (!hasInBandTrackMetadata || prev?.title.isNullOrBlank()) {
+                    return
+                }
+                val effectiveTitle = if (hasId3TitleFrame) id3Title else prev?.title
                 // A new TIT2 starts a new track, so an absent TPE1/APIC clears any previous artist/cover.
-                val effectiveArtist = if (id3Title != null) id3Artist else (id3Artist ?: prev?.artist)
-                val effectiveApic = if (id3Title != null) hasApic else (hasApic || prev?.hasEmbeddedArt == true)
+                val effectiveArtist = if (hasId3TitleFrame) id3Artist else (id3Artist ?: prev?.artist)
+                val effectiveApic = if (hasId3TitleFrame) hasApic else (hasApic || prev?.hasEmbeddedArt == true)
                 latestTrackPacket = TrackPacket(
                     mediaId = mediaId,
                     title = effectiveTitle,
                     artist = effectiveArtist,
-                    streamArtUrl = null,
+                    streamArtUrl = prev?.streamArtUrl?.takeUnless { hasId3TitleFrame || hasApic },
                     hasEmbeddedArt = effectiveApic,
+                    preParsed = !hasId3TitleFrame && prev?.preParsed == true,
                 )
                 trackPacketUpdated = true
             }
@@ -937,6 +1056,7 @@ class RadioService : MediaLibraryService() {
             cancelHeadsetResume()
             val podcast = currentPodcast
             if (!playWhenReady) {
+                restoreAudioFocusHandling()
                 if (wakeStationId != null) clearWakeRamp()
                 resumeAfterDisconnect = headsetResumeEnabled &&
                     reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY &&
@@ -1072,10 +1192,171 @@ class RadioService : MediaLibraryService() {
         }
     }
 
+    private fun cancelExternalNowPlayingPoller() {
+        externalNowPlayingJob?.cancel()
+        externalNowPlayingJob = null
+    }
+
+    /**
+     * Temporarily disables ExoPlayer's automatic pause-on-focus-loss while a user-invoked song
+     * recognizer (Shazam, SoundHound, Google Song Search) listens to the active live radio stream.
+     * Passing the identical [radioAudioAttributes] avoids recreating the underlying AudioTrack.
+     */
+    private fun beginSongIdentifyFocusWindow() {
+        if (!::player.isInitialized || isCastingRemote || currentPodcast != null || !player.playWhenReady) {
+            return
+        }
+        songIdentifyFocusJob?.cancel()
+        if (!songIdentifyFocusRelaxed) {
+            songIdentifyFocusRelaxed = true
+            player.setAudioAttributes(radioAudioAttributes, /* handleAudioFocus = */ false)
+        }
+        songIdentifyFocusJob = scope.launch {
+            delay(SONG_IDENTIFY_FOCUS_GRACE_MS)
+            restoreAudioFocusHandling()
+        }
+    }
+
+    private fun restoreAudioFocusHandling() {
+        songIdentifyFocusJob?.cancel()
+        songIdentifyFocusJob = null
+        if (songIdentifyFocusRelaxed && ::player.isInitialized) {
+            songIdentifyFocusRelaxed = false
+            player.setAudioAttributes(radioAudioAttributes, /* handleAudioFocus = */ true)
+        }
+    }
+
+    private fun logTimedMetadata(metadata: Metadata) {
+        if (loggedMetadataCount >= MAX_METADATA_LOGS_PER_STATION) return
+        val parts = ArrayList<String>(metadata.length())
+        for (i in 0 until metadata.length()) {
+            when (val entry = metadata.get(i)) {
+                is IcyInfo -> parts += "ICY(title=${entry.title.orEmpty()}, url=${entry.url.orEmpty()})"
+                is TextInformationFrame -> {
+                    val desc = entry.description?.takeIf { it.isNotBlank() }?.let { "[$it]" }.orEmpty()
+                    parts += "${entry.id}$desc=${entry.values.joinToString("/")}"
+                }
+                is PrivFrame -> TimedMetadataSummary.formatPriv(entry.owner, entry.privateData)?.let(parts::add)
+                is EventMessage -> {
+                    val payload = entry.messageData.toString(Charsets.UTF_8)
+                        .replace(Regex("[\\u0000-\\u001F]+"), " ")
+                        .trim()
+                    parts += "EMSG(${entry.schemeIdUri})=$payload"
+                }
+                is VorbisComment -> parts += "VORBIS(${entry.key})=${entry.value}"
+                is ApicFrame -> parts += "APIC(${entry.mimeType}, ${entry.pictureData.size}B)"
+                else -> parts += entry.javaClass.simpleName
+            }
+        }
+        val summary = TimedMetadataSummary.format(parts) ?: return
+        if (!loggedMetadataSignatures.add(summary)) return
+        loggedMetadataCount++
+        logEvent("Timed metadata", summary)
+    }
+
+    private fun readHlsExtInfMetadata() {
+        if (isCastingRemote || hasInBandTrackMetadata) return
+        val item = activePlayer.currentMediaItem ?: return
+        if (MediaIds.isPodcast(item.mediaId)) return
+        val station = item.toStation() ?: return
+        val manifest = player.currentManifest as? HlsManifest ?: return
+        val segments = manifest.mediaPlaylist.segments
+        if (segments.isEmpty()) return
+        val posUs = player.currentPosition.coerceAtLeast(0L) * 1_000L
+        val activeSegment = segments.lastOrNull { it.relativeStartTimeUs <= posUs } ?: segments.last()
+        val rawTitle = activeSegment.title
+        if (rawTitle == lastExtInfSignature) return
+        lastExtInfSignature = rawTitle
+        when (val outcome = HlsMetadataParser.parseExtInf(rawTitle, station.name)) {
+            is ExtInfOutcome.Resolved -> {
+                hadExtInfTrackMetadata = true
+                cancelExternalNowPlayingPoller()
+                val summary = TimedMetadataSummary.format(listOf("EXTINF=$rawTitle"))
+                if (summary != null && loggedMetadataCount < MAX_METADATA_LOGS_PER_STATION && loggedMetadataSignatures.add(summary)) {
+                    loggedMetadataCount++
+                    logEvent("Timed metadata", summary, station = station)
+                }
+                applyResolvedNowPlaying(item.mediaId, outcome.result)
+            }
+            ExtInfOutcome.Empty -> {
+                if (hadExtInfTrackMetadata) {
+                    applyResolvedNowPlaying(item.mediaId, NowPlayingResult(track = null, source = "HLS #EXTINF"))
+                }
+            }
+            ExtInfOutcome.Ignored -> Unit
+        }
+    }
+
+    private fun maybeStartExternalNowPlayingPoller(item: MediaItem, station: Station) {
+        if (hasInBandTrackMetadata || hadExtInfTrackMetadata) return
+        if (externalNowPlayingJob?.isActive == true) return
+        val endpoint = nowPlayingClient.resolveEndpoint(station) ?: return
+        val mediaId = item.mediaId
+        val initialDelay = nowPlayingClient.initialDelayOverrideMs ?: when (endpoint) {
+            is ExternalNowPlayingEndpoint.IcecastStatus -> EXTERNAL_ICECAST_GRACE_MS
+            else -> EXTERNAL_STATION_GRACE_MS
+        }
+        val pollInterval = nowPlayingClient.pollIntervalOverrideMs ?: EXTERNAL_NOW_PLAYING_POLL_MS
+        externalNowPlayingJob = scope.launch {
+            if (initialDelay > 0L) delay(initialDelay)
+            var loggedSource = false
+            while (true) {
+                if (activePlayer.currentMediaItem?.mediaId != mediaId ||
+                    !activePlayer.isPlaying ||
+                    hasInBandTrackMetadata ||
+                    hadExtInfTrackMetadata
+                ) {
+                    return@launch
+                }
+                if (isDeviceOnline()) {
+                    when (val outcome = nowPlayingClient.fetch(endpoint, station.name)) {
+                        is NowPlayingClient.FetchOutcome.Available -> {
+                            if (activePlayer.currentMediaItem?.mediaId != mediaId ||
+                                hasInBandTrackMetadata ||
+                                hadExtInfTrackMetadata
+                            ) {
+                                return@launch
+                            }
+                            if (!loggedSource) {
+                                loggedSource = true
+                                logEvent(
+                                    "External now-playing",
+                                    "source=${outcome.result.source}",
+                                    station = station,
+                                )
+                            }
+                            applyResolvedNowPlaying(mediaId, outcome.result)
+                        }
+                        NowPlayingClient.FetchOutcome.Unsupported -> return@launch
+                        NowPlayingClient.FetchOutcome.TransientError -> Unit
+                    }
+                }
+                delay(pollInterval)
+            }
+        }
+    }
+
+    private fun applyResolvedNowPlaying(mediaId: String, result: NowPlayingResult) {
+        val nextPacket = TrackPacket(
+            mediaId = mediaId,
+            title = result.track?.title,
+            artist = result.track?.artist,
+            streamArtUrl = result.artworkUrl,
+            hasEmbeddedArt = false,
+            preParsed = true,
+        )
+        if (latestTrackPacket == nextPacket) return
+        latestTrackPacket = nextPacket
+        onTrackMetadataUpdated()
+    }
+
     private fun currentTrack(): app.openradio.domain.TrackInfo? {
         val item = activePlayer.currentMediaItem ?: return null
         val station = item.toStation() ?: return null
         val packet = latestTrackPacket?.takeIf { it.mediaId == item.mediaId }
+        if (packet != null && packet.preParsed) {
+            return packet.title?.let { app.openradio.domain.TrackInfo(it, packet.artist) }
+        }
         val titleField = if (packet != null) packet.title else activePlayer.mediaMetadata.title?.toString()
         val artistField = if (packet != null) packet.artist else activePlayer.mediaMetadata.artist?.toString()
         return TrackInfoParser.parse(titleField, artistField, station.name)
@@ -1090,6 +1371,7 @@ class RadioService : MediaLibraryService() {
             sleepTimer.onTrackTitle(track.display)
         }
         enrichTrack()
+        if (isCastingRemote) castAdapter.refreshTrackMetadata()
         updateWidget()
     }
 
@@ -1140,8 +1422,9 @@ class RadioService : MediaLibraryService() {
             current.rawArtist == rawArtist &&
             current.track == track &&
             current.clearEmbeddedArtwork == clearEmbedded &&
-            (streamArt == null || current.artworkUri == streamArt)
+            enrichedStreamArtwork == streamArt
         ) return
+        enrichedStreamArtwork = streamArt
         artworkJob?.cancel()
         sessionPlayer.updateEnrichment(
             TrackInfoPlayer.Enrichment(
@@ -1176,6 +1459,7 @@ class RadioService : MediaLibraryService() {
                     clearEmbeddedArtwork = clearEmbedded,
                 ),
             )
+            if (isCastingRemote) castAdapter.refreshTrackMetadata()
         }
     }
 
@@ -1458,6 +1742,8 @@ class RadioService : MediaLibraryService() {
             val available = commands.buildUpon().apply {
                 if (controller.uid == applicationInfo.uid) {
                     add(SessionCommand(SessionKeys.CMD_PLAY_ROUTINE, Bundle.EMPTY))
+                    add(SessionCommand(SessionKeys.CMD_PREPARE_SONG_IDENTIFY, Bundle.EMPTY))
+                    add(SessionCommand(SessionKeys.CMD_FINISH_SONG_IDENTIFY, Bundle.EMPTY))
                 }
                 if (canOpenSleepTimer(session, controller)) {
                     add(SessionCommand(SessionKeys.CMD_OPEN_SLEEP_TIMER, Bundle.EMPTY))
@@ -1563,6 +1849,20 @@ class RadioService : MediaLibraryService() {
                 SessionKeys.CMD_CLEAR_CAST_ERROR -> {
                     castError = null
                     publishExtras()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                SessionKeys.CMD_PREPARE_SONG_IDENTIFY -> {
+                    if (controller.uid != applicationInfo.uid) {
+                        return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+                    }
+                    beginSongIdentifyFocusWindow()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                SessionKeys.CMD_FINISH_SONG_IDENTIFY -> {
+                    if (controller.uid != applicationInfo.uid) {
+                        return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+                    }
+                    restoreAudioFocusHandling()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 SessionKeys.CMD_SELECT_FEED -> {
@@ -2035,6 +2335,11 @@ class RadioService : MediaLibraryService() {
         private const val PODCAST_SEEK_FORWARD_MS = 30_000L
         private const val PODCAST_PROGRESS_SAVE_MS = 5_000L
         private const val USAGE_FLUSH_MS = 30_000L
+        private const val EXTERNAL_STATION_GRACE_MS = 1_500L
+        private const val EXTERNAL_ICECAST_GRACE_MS = 4_000L
+        private const val EXTERNAL_NOW_PLAYING_POLL_MS = 20_000L
+        private const val SONG_IDENTIFY_FOCUS_GRACE_MS = 15_000L
+        private const val MAX_METADATA_LOGS_PER_STATION = 6
         private const val CAR_LIST_SIZE = 40
         private const val MAX_CAR_COUNTRIES = 12
 

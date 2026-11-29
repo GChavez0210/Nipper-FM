@@ -3,6 +3,11 @@ package app.openradio.ui.nowplaying
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -19,6 +24,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +54,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.SkipNext
@@ -70,6 +78,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -78,6 +87,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,6 +96,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,6 +121,8 @@ import app.openradio.playback.PlayerUiState
 import app.openradio.playback.PodcastPosition
 import app.openradio.playback.SignalInfo
 import app.openradio.playback.CastPlatform
+import app.openradio.playback.SongRecognizer
+import app.openradio.playback.SongRecognizerApp
 import app.openradio.ui.AppViewModel
 import app.openradio.ui.components.FavoriteButton
 import app.openradio.ui.components.LiveAudioVisualizerPanel
@@ -126,20 +141,23 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val SLEEP_STEPS = listOf(15, 30, 45, 60, 90)
 private val PODCAST_SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
 private enum class NowPlayingMenu { Signal, OnAir, Source, Trim, Equalizer, Logo, Shortcut }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
     val ui by vm.playback.state.collectAsState()
     val favoriteIds by vm.favoriteIds.collectAsState()
     val onAirHistory by vm.onAirHistory.collectAsState()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val station = ui.station
     val podcast = ui.podcastEpisode
     var showSleep by rememberSaveable { mutableStateOf(false) }
@@ -149,7 +167,73 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
     var showTrim by remember { mutableStateOf(false) }
     var showLogo by remember(station?.id) { mutableStateOf(false) }
     var showEq by remember(station?.id) { mutableStateOf(false) }
+    var showRecognizers by remember { mutableStateOf(false) }
+    var recognizers by remember(context) { mutableStateOf(SongRecognizer.installed(context)) }
+    var isAudibleOutput by remember(context, ui.isCastingRemote) {
+        mutableStateOf(SongRecognizer.isAudibleOutputRoute(context, ui.isCastingRemote))
+    }
+    val canIdentifySong = recognizers.isNotEmpty() && isAudibleOutput
     val alternateFeeds by vm.alternateFeeds.collectAsState()
+
+    val castingRemoteState by rememberUpdatedState(ui.isCastingRemote)
+    DisposableEffect(lifecycleOwner, context) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val audioCallback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                isAudibleOutput = SongRecognizer.isAudibleOutputRoute(context, castingRemoteState)
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                isAudibleOutput = SongRecognizer.isAudibleOutputRoute(context, castingRemoteState)
+            }
+        }
+        am?.registerAudioDeviceCallback(audioCallback, Handler(Looper.getMainLooper()))
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                recognizers = SongRecognizer.installed(context)
+                isAudibleOutput = SongRecognizer.isAudibleOutputRoute(context, castingRemoteState)
+                vm.playback.finishSongIdentification()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            am?.unregisterAudioDeviceCallback(audioCallback)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+    LaunchedEffect(canIdentifySong) {
+        if (!canIdentifySong) showRecognizers = false
+    }
+
+    val recognizerScope = rememberCoroutineScope()
+    var launchingRecognizer by remember { mutableStateOf(false) }
+    fun launchRecognizer(app: SongRecognizerApp) {
+        if (launchingRecognizer) return
+        launchingRecognizer = true
+        recognizerScope.launch {
+            var launched = false
+            try {
+                val target = vm.playback.state.value
+                val prepared = !target.isPlaying || target.isCastingRemote ||
+                    vm.playback.prepareForSongIdentification()
+                val current = vm.playback.state.value
+                if (prepared && current.station?.id == target.station?.id &&
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    SongRecognizer.isAudibleOutputRoute(context, current.isCastingRemote)
+                ) {
+                    launched = SongRecognizer.launch(context, app)
+                }
+                if (!launched) vm.showMessage("Could not open ${app.label}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                vm.showMessage("Could not open ${app.label}")
+            } finally {
+                if (!launched) vm.playback.finishSongIdentification()
+                launchingRecognizer = false
+            }
+        }
+    }
 
     if (podcast != null) {
         PodcastNowPlayingContent(
@@ -286,53 +370,81 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
                 ui.recoveryMax,
                 behindLive = livePos?.atLiveEdge == false,
             )
-            if (track != null) {
+            if (track != null || canIdentifySong) {
                 Spacer(Modifier.height(10.dp))
-                val currentBookmark = onAirHistory.firstOrNull {
-                    it.stationId == station.id && it.trackTitle.equals(track, ignoreCase = true) && it.isBookmarked
+                val currentBookmark = track?.let { t ->
+                    onAirHistory.firstOrNull {
+                        it.stationId == station.id && it.trackTitle.equals(t, ignoreCase = true) && it.isBookmarked
+                    }
                 }
                 val isCurrentBookmarked = currentBookmark != null
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .neuRaised(shape = RoundedCornerShape(50), elevation = 3.dp)
-                            .clickable {
-                                copyToClipboard(context, "$track — ${station.name}")
-                                vm.showMessage("Copied track info")
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp), tint = accent)
-                        Spacer(Modifier.width(5.dp))
-                        Text("Copy", style = MaterialTheme.typography.labelMedium, color = accent)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .then(
-                                if (isCurrentBookmarked) {
-                                    Modifier.neuInset(shape = RoundedCornerShape(50), depth = 2.5.dp, accentBorder = accent)
-                                } else {
-                                    Modifier.neuRaised(shape = RoundedCornerShape(50), elevation = 3.dp)
-                                },
+                    if (track != null) {
+                        Row(
+                            modifier = Modifier
+                                .neuRaised(shape = RoundedCornerShape(50), elevation = 3.dp)
+                                .clickable {
+                                    copyToClipboard(context, "$track — ${station.name}")
+                                    vm.showMessage("Copied track info")
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp), tint = accent)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Copy", style = MaterialTheme.typography.labelMedium, color = accent)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .then(
+                                    if (isCurrentBookmarked) {
+                                        Modifier.neuInset(shape = RoundedCornerShape(50), depth = 2.5.dp, accentBorder = accent)
+                                    } else {
+                                        Modifier.neuRaised(shape = RoundedCornerShape(50), elevation = 3.dp)
+                                    },
+                                )
+                                .clickable {
+                                    if (currentBookmark != null) vm.toggleOnAirBookmark(currentBookmark.id)
+                                    else vm.bookmarkCurrentTrack()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BookmarkIcon(isCurrentBookmarked, Modifier.size(14.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                if (isCurrentBookmarked) "Saved" else "Save track",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accent,
                             )
-                            .clickable {
-                                if (currentBookmark != null) vm.toggleOnAirBookmark(currentBookmark.id)
-                                else vm.bookmarkCurrentTrack()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BookmarkIcon(isCurrentBookmarked, Modifier.size(14.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            if (isCurrentBookmarked) "Saved" else "Save track",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = accent,
-                        )
+                        }
+                    }
+                    if (canIdentifySong) {
+                        val singleRecognizer = recognizers.singleOrNull()
+                        val chipLabel = when {
+                            track != null -> "Identify"
+                            singleRecognizer != null -> "Identify with ${singleRecognizer.label}"
+                            else -> "Identify song"
+                        }
+                        val chipDescription = singleRecognizer?.let { "Identify song with ${it.label}" } ?: "Identify song"
+                        Row(
+                            modifier = Modifier
+                                .semantics { contentDescription = chipDescription }
+                                .neuRaised(shape = RoundedCornerShape(50), elevation = 3.dp)
+                                .clickable {
+                                    if (singleRecognizer != null) launchRecognizer(singleRecognizer)
+                                    else showRecognizers = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.MusicNote, contentDescription = null, modifier = Modifier.size(14.dp), tint = accent)
+                            Spacer(Modifier.width(5.dp))
+                            Text(chipLabel, style = MaterialTheme.typography.labelMedium, color = accent)
+                        }
                     }
                 }
             }
@@ -574,6 +686,68 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
             onRemoveCustomLogo = { vm.clearStationCustomLogo(station) },
             onDismiss = { showLogo = false },
         )
+    }
+    if (showRecognizers) {
+        ModalBottomSheet(onDismissRequest = { showRecognizers = false }) {
+            SongRecognizerSheet(
+                recognizers = recognizers,
+                isCastingRemote = ui.isCastingRemote,
+                onPick = { app ->
+                    showRecognizers = false
+                    launchRecognizer(app)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SongRecognizerSheet(
+    recognizers: List<SongRecognizerApp>,
+    isCastingRemote: Boolean,
+    onPick: (SongRecognizerApp) -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 8.dp)
+            .padding(bottom = 28.dp),
+    ) {
+        Text("Identify song", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (isCastingRemote) {
+                "Audio is playing on your Cast device. Hold your phone near the speaker while the app listens."
+            } else {
+                "Nipper FM keeps playing briefly so the chosen app can listen."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        recognizers.forEachIndexed { index, app ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onPick(app) }
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.MusicNote,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(app.label, style = MaterialTheme.typography.titleMedium)
+            }
+            if (index < recognizers.lastIndex) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
     }
 }
 

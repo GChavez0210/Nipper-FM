@@ -15,6 +15,7 @@ import app.openradio.data.UsageRepository
 import app.openradio.data.local.AppDatabase
 import app.openradio.data.remote.ApplePodcastsClient
 import app.openradio.data.remote.GPodderClient
+import app.openradio.data.remote.NowPlayingClient
 import app.openradio.data.remote.PodcastIndexSearchClient
 import app.openradio.data.remote.RadioBrowserClient
 import app.openradio.data.remote.RssFeedClient
@@ -32,6 +33,7 @@ class AppContainer(app: Application) {
         .build()
     val directory = RadioBrowserClient(httpClient)
     var artworkClient = TrackArtworkClient(httpClient)
+    var nowPlayingClient = NowPlayingClient(httpClient)
     val logoStorage = StationLogoStorage(app.filesDir)
     val database = Room.databaseBuilder(app, AppDatabase::class.java, "radio.db")
         .addMigrations(

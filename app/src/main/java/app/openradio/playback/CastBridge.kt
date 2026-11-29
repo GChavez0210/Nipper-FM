@@ -4,6 +4,13 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import app.openradio.domain.PodcastEpisodePlayback
 
+/** Live track snapshot attached to a radio [MediaItem] when transferring playback to Google Cast. */
+data class CastTrackMetadata(
+    val title: String,
+    val artist: String? = null,
+    val artworkUrl: String? = null,
+)
+
 /**
  * Bridge between [RadioService] and the Google Cast integration, backed by Jetpack Media3
  * [androidx.media3.cast.CastPlayer] and [androidx.media3.cast.RemoteCastPlayer] in [CastPlatform].
@@ -20,6 +27,9 @@ interface CastPlaybackAdapter {
 
     /** Friendly name of the currently connected Cast receiver, or null when local. */
     val castDeviceName: String?
+
+    /** Reconciles the current receiver queue item's metadata with the sender's track. */
+    fun refreshTrackMetadata() = Unit
 
     /** Ends any active Cast session and returns playback to the local device. */
     fun endCastSession(stopCasting: Boolean = true)
@@ -50,4 +60,10 @@ interface CastHostCallbacks {
 
     /** Invoked when remote playback actually starts so any prior Cast error can be cleared. */
     fun onCastPlaybackHealthy()
+
+    /** Returns the currently playing track metadata for [mediaId], if any, for Cast receiver display. */
+    fun currentCastTrackMetadata(mediaId: String): CastTrackMetadata? = null
+
+    /** True when the sender received a packet that may explicitly clear the current track. */
+    fun hasCastTrackPacket(mediaId: String): Boolean = false
 }
