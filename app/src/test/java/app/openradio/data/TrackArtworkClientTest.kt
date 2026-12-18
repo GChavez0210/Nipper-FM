@@ -140,6 +140,45 @@ class TrackArtworkClientTest {
         assertEquals(4, server.requestCount)
     }
 
+    @Test fun storefrontsAreCachedSeparately() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"results":[{"artistName":"Artist","trackName":"Song","artworkUrl100":"https://a/mx/100x100bb.jpg"}]}""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"results":[{"artistName":"Artist","trackName":"Song","artworkUrl100":"https://a/us/100x100bb.jpg"}]}""",
+            ),
+        )
+        val track = TrackInfo("Song", "Artist")
+        assertEquals("https://a/mx/600x600bb.jpg", client.artworkFor(track, "MX"))
+        assertEquals("https://a/us/600x600bb.jpg", client.artworkFor(track, "US"))
+        assertEquals(2, server.requestCount)
+        // Both entries now cached independently.
+        assertEquals("https://a/mx/600x600bb.jpg", client.artworkFor(track, "MX"))
+        assertEquals("https://a/us/600x600bb.jpg", client.artworkFor(track, "US"))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun failedUsFallbackIsReturnedAndNotCached() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+        server.enqueue(MockResponse().setResponseCode(503))
+        val track = TrackInfo("Flaky", "Artist")
+        val first = client.lookup(track, country = "MX")
+        assertEquals(app.openradio.data.remote.ArtworkLookup.Failed("HTTP 503"), first)
+        assertEquals(2, server.requestCount)
+
+        // Not cached: the next lookup runs the MX search and the US fallback again.
+        server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+        server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+        assertEquals(
+            app.openradio.data.remote.ArtworkLookup.NoMatch("empty_results"),
+            client.lookup(track, country = "MX"),
+        )
+        assertEquals(4, server.requestCount)
+    }
+
     @Test fun usCountryDoesNotFallbackAgain() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"results":[]}"""))
         val track = TrackInfo("Missing", "Artist")

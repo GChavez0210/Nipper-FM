@@ -30,6 +30,16 @@ class SleepSoundSessionTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
     private val token = SessionToken(context, ComponentName(context, SleepSoundService::class.java))
 
+    @org.junit.Before
+    fun grantNotifications() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
+                context.packageName,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            )
+        }
+    }
+
     @Test
     fun catalogLoadsFromBundledAssetsAndResolvesAllRawIds() {
         val sounds = SleepSoundCatalog.load(context).getOrThrow()
@@ -113,6 +123,52 @@ class SleepSoundSessionTest {
             assertFalse(controller.isPlaying)
         }
     }
+
+    @Test
+    fun stopDismissesNotification() = withController { controller ->
+        withContext(Dispatchers.Main) {
+            controller.setMediaItem(mediaItem("rain", "Rain", R.raw.sleep_rain))
+            controller.prepare()
+            controller.play()
+        }
+        awaitCondition { controller.isPlaying }
+        awaitCondition { sleepNotificationShown() }
+
+        withContext(Dispatchers.Main) {
+            controller.stop()
+            controller.clearMediaItems()
+        }
+        awaitCondition { !sleepNotificationShown() }
+    }
+
+    /** Real-time expiry of a 1-minute timer: playback stops, items clear, notification goes. */
+    @Test
+    fun sleepTimerExpiryStopsPlaybackAndDismissesNotification() = withController { controller ->
+        withContext(Dispatchers.Main) {
+            controller.setMediaItem(mediaItem("white-noise", "White noise", R.raw.sleep_white_noise))
+            controller.prepare()
+            controller.play()
+            controller.sendCustomCommand(
+                SessionCommand(SessionKeys.CMD_SLEEP, Bundle.EMPTY),
+                Bundle().apply { putInt(SessionKeys.ARG_MINUTES, 1) },
+            ).await()
+        }
+        awaitCondition { controller.isPlaying }
+        awaitCondition { sleepNotificationShown() }
+
+        awaitCondition(timeoutMs = 80_000L) {
+            controller.mediaItemCount == 0 && controller.playbackState == Player.STATE_IDLE
+        }
+        withContext(Dispatchers.Main) {
+            assertFalse(controller.isPlaying)
+            assertEquals(0L, controller.sessionExtras.getLong(SessionKeys.EXTRA_SLEEP_ENDS_AT, -1L))
+        }
+        awaitCondition { !sleepNotificationShown() }
+    }
+
+    private fun sleepNotificationShown(): Boolean =
+        context.getSystemService(android.app.NotificationManager::class.java)
+            .activeNotifications.any { it.id == SleepSoundService.NOTIFICATION_ID }
 
     private fun mediaItem(id: String, title: String, resId: Int): MediaItem =
         MediaItem.Builder()
