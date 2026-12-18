@@ -81,4 +81,70 @@ class TrackArtworkClientTest {
         )
         assertEquals(2, server.requestCount)
     }
+
+    @Test fun countryParamSentAndSingleRequestOnMatch() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"results":[{"artistName":"Natalia Lafourcade","trackName":"Hasta la Raíz","artworkUrl100":"https://a/mx/100x100bb.jpg"}]}""",
+            ),
+        )
+        val track = TrackInfo("Hasta la Raíz", "Natalia Lafourcade")
+        val result = client.lookup(track, country = "mx")
+        assertEquals(app.openradio.data.remote.ArtworkLookup.Found("https://a/mx/600x600bb.jpg"), result)
+        assertEquals(1, server.requestCount)
+        assertEquals("MX", server.takeRequest().requestUrl!!.queryParameter("country"))
+
+        // Cached for MX; no extra request.
+        assertEquals(result, client.lookup(track, country = "MX"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun fallsBackOnceToUsOnNoMatchAndCachesFinalResult() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+        server.enqueue(
+            MockResponse().setBody(
+                """{"results":[{"artistName":"Artist","trackName":"US Only","artworkUrl100":"https://a/us/100x100bb.jpg"}]}""",
+            ),
+        )
+        val track = TrackInfo("US Only", "Artist")
+        val result = client.lookup(track, country = "MX")
+        assertEquals(app.openradio.data.remote.ArtworkLookup.Found("https://a/us/600x600bb.jpg"), result)
+        assertEquals(2, server.requestCount)
+        assertEquals("MX", server.takeRequest().requestUrl!!.queryParameter("country"))
+        assertEquals("US", server.takeRequest().requestUrl!!.queryParameter("country"))
+
+        // Cached after fallback.
+        assertEquals(result, client.lookup(track, country = "MX"))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun cachesMissAfterFallback() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+        server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+        val track = TrackInfo("Nowhere", "Nobody")
+        val result = client.lookup(track, country = "ES")
+        assertEquals(app.openradio.data.remote.ArtworkLookup.NoMatch("empty_results"), result)
+        assertEquals(2, server.requestCount)
+        assertEquals(result, client.lookup(track, country = "ES"))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun invalidOrNullCountryOmitsParamAndSkipsFallback() = runBlocking {
+        for (bad in listOf(null, "", "mex", "M1")) {
+            server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+            val track = TrackInfo("Song_${bad ?: "null"}", "Artist")
+            client.lookup(track, country = bad)
+            val req = server.takeRequest()
+            assertNull("Expected no country param for '$bad'", req.requestUrl!!.queryParameter("country"))
+        }
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test fun usCountryDoesNotFallbackAgain() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+        val track = TrackInfo("Missing", "Artist")
+        client.lookup(track, country = "US")
+        assertEquals(1, server.requestCount)
+        assertEquals("US", server.takeRequest().requestUrl!!.queryParameter("country"))
+    }
 }

@@ -1446,7 +1446,8 @@ class RadioService : MediaLibraryService() {
         artworkJob = scope.launch {
             // Confirm persisted preference on cold start before making any network request.
             if (!prefsRepo.playbackPrefs.first().trackArtwork) return@launch
-            when (val result = artworkClient.lookup(track)) {
+            val country = java.util.Locale.getDefault().country
+            when (val result = artworkClient.lookup(track, country)) {
                 is ArtworkLookup.Found -> {
                     val nowMeta = activePlayer.mediaMetadata
                     if (!playbackPrefs.trackArtwork ||

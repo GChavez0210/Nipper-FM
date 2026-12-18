@@ -34,32 +34,44 @@ class TrackArtworkClient(
     }
 
     /** Returns a 600 px artwork URL, or null when the search finds no matching song. */
-    suspend fun artworkFor(track: TrackInfo): String? =
-        (lookup(track) as? ArtworkLookup.Found)?.url
+    suspend fun artworkFor(track: TrackInfo, country: String? = null): String? =
+        (lookup(track, country) as? ArtworkLookup.Found)?.url
 
-    /** Looks up artwork for [track], distinguishing misses from network/HTTP errors. */
-    suspend fun lookup(track: TrackInfo): ArtworkLookup {
+    /**
+     * Looks up artwork for [track], distinguishing misses from network/HTTP errors.
+     * When [country] is a valid 2-letter ISO code other than `US` and yields no match, retries
+     * once against the `US` storefront. Final matches and misses are cached; errors are not.
+     */
+    suspend fun lookup(track: TrackInfo, country: String? = null): ArtworkLookup {
         if (!track.isSong) return ArtworkLookup.NoMatch("not_a_song")
-        val key = track.display.lowercase()
+        val storefront = normalizeCountry(country)
+        val key = "${storefront ?: "auto"}|${track.display.lowercase(java.util.Locale.US)}"
         mutex.withLock { cache[key] }?.let { return it }
-        val result = try {
-            search(track)
-        } catch (t: Throwable) {
-            if (t is kotlinx.coroutines.CancellationException) throw t
-            val reason = t.message?.trim()?.takeIf { it.isNotEmpty() } ?: t.javaClass.simpleName
-            return ArtworkLookup.Failed(reason.take(80)) // errors are not cached
+
+        val first = runSearch(track, storefront)
+        val finalResult = when {
+            first is ArtworkLookup.Failed -> return first
+            first is ArtworkLookup.NoMatch && storefront != null && storefront != FALLBACK_COUNTRY -> {
+                val fallback = runSearch(track, FALLBACK_COUNTRY)
+                if (fallback is ArtworkLookup.Failed) return fallback
+                fallback
+            }
+            else -> first
         }
-        mutex.withLock { cache[key] = result }
-        return result
+        mutex.withLock { cache[key] = finalResult }
+        return finalResult
     }
 
-    private suspend fun search(track: TrackInfo): ArtworkLookup = withContext(Dispatchers.IO) {
-        val url = baseUrl.toHttpUrl().newBuilder()
-            .addQueryParameter("term", "${track.artist} ${track.title}")
-            .addQueryParameter("media", "music")
-            .addQueryParameter("entity", "song")
-            .addQueryParameter("limit", "10")
-            .build()
+    private suspend fun runSearch(track: TrackInfo, country: String?): ArtworkLookup = try {
+        search(track, country)
+    } catch (t: Throwable) {
+        if (t is kotlinx.coroutines.CancellationException) throw t
+        val reason = t.message?.trim()?.takeIf { it.isNotEmpty() } ?: t.javaClass.simpleName
+        ArtworkLookup.Failed(reason.take(80))
+    }
+
+    private suspend fun search(track: TrackInfo, country: String?): ArtworkLookup = withContext(Dispatchers.IO) {
+        val url = buildSearchUrl(track, country)
         val request = Request.Builder().url(url).header("User-Agent", RadioBrowserClient.USER_AGENT).build()
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code}")
@@ -76,6 +88,15 @@ class TrackArtworkClient(
         }
     }
 
+    internal fun buildSearchUrl(track: TrackInfo, country: String?): okhttp3.HttpUrl =
+        baseUrl.toHttpUrl().newBuilder().apply {
+            addQueryParameter("term", "${track.artist} ${track.title}")
+            addQueryParameter("media", "music")
+            addQueryParameter("entity", "song")
+            addQueryParameter("limit", "10")
+            if (country != null) addQueryParameter("country", country)
+        }.build()
+
     @Serializable
     private data class SearchResponse(val results: List<Result> = emptyList())
 
@@ -86,7 +107,13 @@ class TrackArtworkClient(
         val artworkUrl100: String? = null,
     )
 
-    private companion object {
-        const val CACHE_SIZE = 200
+    companion object {
+        private const val CACHE_SIZE = 200
+        private const val FALLBACK_COUNTRY = "US"
+
+        internal fun normalizeCountry(raw: String?): String? =
+            raw?.trim()?.uppercase(java.util.Locale.US)?.takeIf {
+                it.length == 2 && it[0] in 'A'..'Z' && it[1] in 'A'..'Z'
+            }
     }
 }
