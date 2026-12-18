@@ -83,6 +83,7 @@ import app.openradio.domain.ExtInfOutcome
 import app.openradio.domain.ExternalNowPlayingEndpoint
 import app.openradio.domain.FailureKind
 import app.openradio.domain.HlsMetadataParser
+import app.openradio.domain.isHttpImageUrl
 import app.openradio.domain.NowPlayingResult
 import app.openradio.domain.PlaybackErrorClassifier
 import app.openradio.domain.PlaybackPrefs
@@ -996,7 +997,7 @@ class RadioService : MediaLibraryService() {
             if (icy != null) {
                 hasInBandTrackMetadata = true
                 cancelExternalNowPlayingPoller()
-                val url = icy.url?.trim()?.takeIf(::looksLikeImageUrl)
+                val url = icy.url?.trim()?.takeIf(::isHttpImageUrl)
                 latestTrackPacket = TrackPacket(
                     mediaId = mediaId,
                     title = icy.title,
@@ -1480,10 +1481,6 @@ class RadioService : MediaLibraryService() {
         }
         lastNotifiedCollections = names.toSet()
     }
-
-    private fun looksLikeImageUrl(url: String): Boolean =
-        url.startsWith("http", ignoreCase = true) &&
-            Regex("\\.(jpe?g|png|webp)(\\?.*)?$", RegexOption.IGNORE_CASE).containsMatchIn(url)
 
     /** After a long pause the buffered audio is stale; rejoin the live edge. */
     private fun jumpToLive() {
