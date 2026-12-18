@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +31,7 @@ import app.openradio.ui.components.NipperLogo
 import app.openradio.ui.openSupportPage
 
 @Composable
-internal fun AboutScreen(onBack: () -> Unit) {
+internal fun AboutScreen(onBack: () -> Unit, onOpenSleepCredits: () -> Unit = {}) {
     val context = LocalContext.current
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -62,6 +63,9 @@ internal fun AboutScreen(onBack: () -> Unit) {
             OutlinedButton(onClick = { openSupportPage(context) }) {
                 Text(stringResource(R.string.support_project))
             }
+        }
+        TextButton(onClick = onOpenSleepCredits) {
+            Text("Sleep sound credits")
         }
     }
 }

@@ -142,7 +142,12 @@ fun AppRoot(vm: AppViewModel) {
                     onOpenAbout = { nav.navigate(Routes.ABOUT) { launchSingleTop = true } },
                 )
             }
-            composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.ABOUT) {
+                AboutScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenSleepCredits = { nav.navigate(Routes.SLEEP_CREDITS) { launchSingleTop = true } },
+                )
+            }
             composable(Routes.SLEEP_TIMER) {
                 SleepTimerScreen(
                     vm,
@@ -154,7 +159,6 @@ fun AppRoot(vm: AppViewModel) {
                 SleepSoundsScreen(
                     vm,
                     onBack = { nav.popBackStack() },
-                    onOpenCredits = { nav.navigate(Routes.SLEEP_CREDITS) { launchSingleTop = true } },
                 )
             }
             composable(Routes.SLEEP_CREDITS) { SleepCreditsScreen(onBack = { nav.popBackStack() }) }

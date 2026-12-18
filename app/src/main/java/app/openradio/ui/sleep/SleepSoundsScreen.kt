@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.selectable
@@ -72,7 +71,6 @@ import java.util.Locale
 internal fun SleepSoundsScreen(
     vm: AppViewModel,
     onBack: () -> Unit,
-    onOpenCredits: () -> Unit,
 ) {
     val context = LocalContext.current
     val catalogResult = remember(context) { SleepSoundCatalog.load(context.applicationContext) }
@@ -168,7 +166,7 @@ internal fun SleepSoundsScreen(
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 104.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -187,18 +185,6 @@ internal fun SleepSoundsScreen(
                             }
                         },
                     )
-                }
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp, bottom = 20.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        TextButton(onClick = onOpenCredits) {
-                            Text("Sleep sound credits")
-                        }
-                    }
                 }
             }
         }
