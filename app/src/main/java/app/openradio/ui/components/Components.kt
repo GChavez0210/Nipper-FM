@@ -80,25 +80,26 @@ fun TrackCover(
     modifier: Modifier = Modifier,
     artworkBytes: ByteArray? = null,
 ) {
-    val embeddedBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+    // Tag each decoded bitmap with the bytes it came from so a previous track's cover is never
+    // shown, even for a frame, after artworkBytes changes or is cleared.
+    val decoded by produceState<Pair<ByteArray, androidx.compose.ui.graphics.ImageBitmap>?>(
         initialValue = null,
         key1 = artworkBytes,
     ) {
         value = if (artworkBytes != null && artworkBytes.isNotEmpty()) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                runCatching {
-                    BitmapFactory.decodeByteArray(artworkBytes, 0, artworkBytes.size)?.asImageBitmap()
-                }.getOrNull()
+                decodeEmbeddedArtwork(artworkBytes)?.let { artworkBytes to it.asImageBitmap() }
             }
         } else {
             null
         }
     }
+    val embeddedBitmap = decoded?.takeIf { it.first === artworkBytes }?.second
     val shape = RoundedCornerShape(8.dp)
     if (embeddedBitmap != null) {
         Box(modifier.aspectRatio(1f).clip(shape), contentAlignment = Alignment.Center) {
             Image(
-                bitmap = embeddedBitmap!!,
+                bitmap = embeddedBitmap,
                 contentDescription = "Album artwork",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -120,6 +121,39 @@ fun TrackCover(
             error = { StationCover(station, Modifier.fillMaxSize()) },
         )
     }
+}
+
+/** Longest edge, in px, for decoded embedded cover art; enough for a full-width Now Playing cover. */
+internal const val EMBEDDED_ARTWORK_MAX_PX = 1024
+
+/**
+ * Decodes embedded APIC bytes, downsampling large covers (ID3 art can be 3000 px or more) so a
+ * single tag cannot allocate tens of MB. Returns null for malformed data or on decode errors.
+ */
+internal fun decodeEmbeddedArtwork(bytes: ByteArray, maxPx: Int = EMBEDDED_ARTWORK_MAX_PX): android.graphics.Bitmap? =
+    try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            null
+        } else {
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = embeddedArtworkSampleSize(bounds.outWidth, bounds.outHeight, maxPx)
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        }
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
+    }
+
+/** Largest power-of-two sample size that keeps the longest edge at or above [maxPx]. */
+internal fun embeddedArtworkSampleSize(width: Int, height: Int, maxPx: Int): Int {
+    var sample = 1
+    val longest = maxOf(width, height)
+    while (longest / (sample * 2) >= maxPx) sample *= 2
+    return sample
 }
 
 /**
