@@ -64,6 +64,8 @@ import app.openradio.ui.podcasts.PodcastsScreen
 import app.openradio.ui.settings.AboutScreen
 import app.openradio.ui.settings.SettingsScreen
 import app.openradio.ui.nowplaying.SleepTimerScreen
+import app.openradio.ui.sleep.SleepCreditsScreen
+import app.openradio.ui.sleep.SleepSoundsScreen
 import androidx.compose.material3.Surface
 import app.openradio.ui.theme.neuInset
 import app.openradio.ui.theme.neuRaised
@@ -75,6 +77,8 @@ private object Routes {
     const val SETTINGS = "settings"
     const val ABOUT = "about"
     const val SLEEP_TIMER = "sleep_timer"
+    const val SLEEP_SOUNDS = "sleep_sounds"
+    const val SLEEP_CREDITS = "sleep_credits"
 }
 
 @Composable
@@ -105,7 +109,12 @@ fun AppRoot(vm: AppViewModel) {
             exitTransition = { androidx.compose.animation.fadeOut() },
         ) {
             composable(Routes.HOME) {
-                HomeScreen(vm, onOpenNowPlaying = { nav.navigate(Routes.NOW_PLAYING) }, onOpenSettings = { nav.navigate(Routes.SETTINGS) })
+                HomeScreen(
+                    vm,
+                    onOpenNowPlaying = { nav.navigate(Routes.NOW_PLAYING) },
+                    onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                    onOpenSleepSounds = { nav.navigate(Routes.SLEEP_SOUNDS) { launchSingleTop = true } },
+                )
             }
             composable(
                 Routes.NOW_PLAYING,
@@ -121,13 +130,32 @@ fun AppRoot(vm: AppViewModel) {
                 )
             }
             composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }
-            composable(Routes.SLEEP_TIMER) { SleepTimerScreen(vm, onBack = { nav.popBackStack() }) }
+            composable(Routes.SLEEP_TIMER) {
+                SleepTimerScreen(
+                    vm,
+                    onBack = { nav.popBackStack() },
+                    onOpenSleepSounds = { nav.navigate(Routes.SLEEP_SOUNDS) { launchSingleTop = true } },
+                )
+            }
+            composable(Routes.SLEEP_SOUNDS) {
+                SleepSoundsScreen(
+                    vm,
+                    onBack = { nav.popBackStack() },
+                    onOpenCredits = { nav.navigate(Routes.SLEEP_CREDITS) { launchSingleTop = true } },
+                )
+            }
+            composable(Routes.SLEEP_CREDITS) { SleepCreditsScreen(onBack = { nav.popBackStack() }) }
         }
     }
 }
 
 @Composable
-private fun HomeScreen(vm: AppViewModel, onOpenNowPlaying: () -> Unit, onOpenSettings: () -> Unit) {
+private fun HomeScreen(
+    vm: AppViewModel,
+    onOpenNowPlaying: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenSleepSounds: () -> Unit,
+) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val ui by vm.playback.state.collectAsState()
     val message by vm.message.collectAsState()
@@ -188,7 +216,13 @@ private fun HomeScreen(vm: AppViewModel, onOpenNowPlaying: () -> Unit, onOpenSet
             Row(Modifier.fillMaxSize().padding(padding)) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when (tab) {
-                        0 -> ExploreScreen(vm, ui.station?.id, onOpenSettings, onOpenNowPlaying = openPlayer)
+                        0 -> ExploreScreen(
+                            vm,
+                            ui.station?.id,
+                            onOpenSettings,
+                            onOpenNowPlaying = openPlayer,
+                            onOpenSleepSounds = onOpenSleepSounds,
+                        )
                         1 -> FavoritesScreen(vm, ui.station?.id, onOpenNowPlaying = openPlayer)
                         else -> PodcastsScreen(vm, onOpenSettings, openPlayer)
                     }

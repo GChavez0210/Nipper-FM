@@ -145,7 +145,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SLEEP_STEPS = listOf(15, 30, 45, 60, 90)
+private val SLEEP_STEPS = app.openradio.domain.SLEEP_TIMER_STEPS
 private val PODCAST_SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
 private enum class NowPlayingMenu { Signal, OnAir, Source, Trim, Equalizer, Logo, Shortcut }
@@ -1121,17 +1121,26 @@ private fun formatMinutes(ms: Long): String {
 }
 
 @Composable
-internal fun SleepTimerScreen(vm: AppViewModel, onBack: () -> Unit) {
+internal fun SleepTimerScreen(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    onOpenSleepSounds: () -> Unit = {},
+) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TextButton(onClick = onBack, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("Back")
         }
-        SleepTimerSetup(vm, onDone = onBack)
+        SleepTimerSetup(vm, onDone = onBack, onOpenSleepSounds = onOpenSleepSounds)
     }
 }
 
 @Composable
-private fun SleepTimerSetup(vm: AppViewModel, onDone: () -> Unit, modifier: Modifier = Modifier) {
+private fun SleepTimerSetup(
+    vm: AppViewModel,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenSleepSounds: (() -> Unit)? = null,
+) {
     val ui by vm.playback.state.collectAsState()
     val active = ui.sleepEndsAtMs > 0
     val atEndOfTrack = ui.sleepAtEndOfTrack
@@ -1193,6 +1202,11 @@ private fun SleepTimerSetup(vm: AppViewModel, onDone: () -> Unit, modifier: Modi
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (onOpenSleepSounds != null) {
+            TextButton(onClick = onOpenSleepSounds) {
+                Text("Play a sleep sound")
+            }
+        }
     }
 }
 

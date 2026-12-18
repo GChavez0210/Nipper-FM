@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
@@ -77,6 +79,7 @@ fun ExploreScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenNowPlaying: () -> Unit = {},
+    onOpenSleepSounds: () -> Unit = {},
 ) {
     val state by vm.explore.state.collectAsState()
     val favoriteIds by vm.favoriteIds.collectAsState()
@@ -269,6 +272,42 @@ fun ExploreScreen(
                     }
                 },
             )
+        }
+
+        if (state.query.isBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp)
+                    .neuRaised(shape = RoundedCornerShape(16.dp), elevation = 3.dp)
+                    .clickable(onClick = onOpenSleepSounds)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Bedtime,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Sleep sounds", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Rain, ocean, fire and noise for sleep",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
