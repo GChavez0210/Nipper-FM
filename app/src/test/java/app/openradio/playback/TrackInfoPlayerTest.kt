@@ -165,4 +165,58 @@ class TrackInfoPlayerTest {
         assertEquals("Radio Deejay", meta.albumTitle?.toString())
         assertEquals("Radio Deejay", meta.description?.toString())
     }
+
+    @Test
+    fun embeddedArtworkIsPreservedWhenNotClearedAndSuppressesLookupUri() {
+        val item = station.toMediaItem(playable = true)
+        val apic = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
+        val baseWithApic = item.mediaMetadata.buildUpon()
+            .setArtworkData(apic, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            .build()
+        val fake = FakePlayer(item, baseWithApic)
+        val player = TrackInfoPlayer(fake)
+
+        val lookupUri = "https://cdn.example.com/lookup.jpg".toUri()
+        player.updateEnrichment(
+            TrackInfoPlayer.Enrichment(
+                mediaId = item.mediaId,
+                rawTitle = "",
+                rawArtist = "",
+                track = TrackInfo("Song", "Artist"),
+                artworkUri = lookupUri,
+                clearEmbeddedArtwork = false,
+            ),
+        )
+
+        val meta = player.mediaMetadata
+        org.junit.Assert.assertArrayEquals(apic, meta.artworkData)
+        assertEquals(item.mediaMetadata.artworkUri, meta.artworkUri)
+    }
+
+    @Test
+    fun embeddedArtworkIsClearedWhenClearFlagSet() {
+        val item = station.toMediaItem(playable = true)
+        val apic = byteArrayOf(1, 2, 3, 4)
+        val baseWithApic = item.mediaMetadata.buildUpon()
+            .setArtworkData(apic, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            .build()
+        val fake = FakePlayer(item, baseWithApic)
+        val player = TrackInfoPlayer(fake)
+
+        val nextUri = "https://cdn.example.com/stream.jpg".toUri()
+        player.updateEnrichment(
+            TrackInfoPlayer.Enrichment(
+                mediaId = item.mediaId,
+                rawTitle = "",
+                rawArtist = "",
+                track = TrackInfo("Next", "Artist"),
+                artworkUri = nextUri,
+                clearEmbeddedArtwork = true,
+            ),
+        )
+
+        val meta = player.mediaMetadata
+        assertNull(meta.artworkData)
+        assertEquals(nextUri, meta.artworkUri)
+    }
 }

@@ -287,7 +287,12 @@ private fun MiniPlayer(vm: AppViewModel, onClick: () -> Unit) {
         if (podcast != null) {
             PodcastArtwork(podcast.artworkUrl, 46.dp)
         } else if (station != null) {
-            TrackCover(station, ui.trackArtworkUrl, Modifier.size(46.dp))
+            TrackCover(
+                station = station,
+                artworkUrl = ui.trackArtworkUrl,
+                modifier = Modifier.size(46.dp),
+                artworkBytes = ui.trackArtwork?.bytes,
+            )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

@@ -37,7 +37,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,14 +69,48 @@ import app.openradio.ui.theme.neuRaised
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 
-/** The current song's cover art, falling back to the station logo while it loads or when it fails. */
+/**
+ * The current song's cover art, preferring embedded APIC [artworkBytes] (decoded off the main
+ * thread) over [artworkUrl], and falling back to [StationCover] while loading or on failure.
+ */
 @Composable
-fun TrackCover(station: Station, artworkUrl: String?, modifier: Modifier = Modifier) {
+fun TrackCover(
+    station: Station,
+    artworkUrl: String?,
+    modifier: Modifier = Modifier,
+    artworkBytes: ByteArray? = null,
+) {
+    val embeddedBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        key1 = artworkBytes,
+    ) {
+        value = if (artworkBytes != null && artworkBytes.isNotEmpty()) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching {
+                    BitmapFactory.decodeByteArray(artworkBytes, 0, artworkBytes.size)?.asImageBitmap()
+                }.getOrNull()
+            }
+        } else {
+            null
+        }
+    }
+    val shape = RoundedCornerShape(8.dp)
+    if (embeddedBitmap != null) {
+        Box(modifier.aspectRatio(1f).clip(shape), contentAlignment = Alignment.Center) {
+            Image(
+                bitmap = embeddedBitmap!!,
+                contentDescription = "Album artwork",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        return
+    }
     if (artworkUrl.isNullOrBlank()) {
         StationCover(station, modifier)
         return
     }
-    Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+    Box(modifier.aspectRatio(1f).clip(shape), contentAlignment = Alignment.Center) {
         SubcomposeAsyncImage(
             model = artworkUrl,
             contentDescription = "Album artwork",

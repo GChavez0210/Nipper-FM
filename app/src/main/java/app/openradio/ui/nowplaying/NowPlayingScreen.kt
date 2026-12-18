@@ -329,6 +329,7 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
             TrackCover(
                 station = station,
                 artworkUrl = ui.trackArtworkUrl.takeIf { ui.trackTitle != null },
+                artworkBytes = ui.trackArtwork?.bytes.takeIf { ui.trackTitle != null },
                 modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(),
             )
             Spacer(Modifier.height(16.dp))
