@@ -152,7 +152,11 @@ private enum class NowPlayingMenu { Signal, OnAir, Source, Trim, Equalizer, Logo
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
+fun NowPlayingScreen(
+    vm: AppViewModel,
+    onClose: (() -> Unit)?,
+    onOpenSleepSounds: (() -> Unit)? = null,
+) {
     val ui by vm.playback.state.collectAsState()
     val favoriteIds by vm.favoriteIds.collectAsState()
     val onAirHistory by vm.onAirHistory.collectAsState()
@@ -245,7 +249,12 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
         )
         if (showSleep) {
             ModalBottomSheet(onDismissRequest = { showSleep = false }) {
-                SleepTimerSetup(vm, onDone = { showSleep = false }, modifier = Modifier.verticalScroll(rememberScrollState()))
+                SleepTimerSetup(
+                    vm,
+                    onDone = { showSleep = false },
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    onOpenSleepSounds = onOpenSleepSounds?.let { open -> { showSleep = false; open() } },
+                )
             }
         }
         return
@@ -624,7 +633,12 @@ fun NowPlayingScreen(vm: AppViewModel, onClose: (() -> Unit)?) {
 
     if (showSleep) {
         ModalBottomSheet(onDismissRequest = { showSleep = false }) {
-            SleepTimerSetup(vm, onDone = { showSleep = false }, modifier = Modifier.verticalScroll(rememberScrollState()))
+            SleepTimerSetup(
+                vm,
+                onDone = { showSleep = false },
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                onOpenSleepSounds = onOpenSleepSounds?.let { open -> { showSleep = false; open() } },
+            )
         }
     }
     if (showEq) {

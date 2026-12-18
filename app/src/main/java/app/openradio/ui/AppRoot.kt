@@ -121,7 +121,13 @@ fun AppRoot(vm: AppViewModel) {
                 enterTransition = { slideInVertically { it } },
                 exitTransition = { androidx.compose.animation.fadeOut() },
                 popExitTransition = { slideOutVertically { it } },
-            ) { NowPlayingScreen(vm, onClose = { nav.popBackStack() }) }
+            ) {
+        NowPlayingScreen(
+            vm,
+            onClose = { nav.popBackStack() },
+            onOpenSleepSounds = { nav.navigate(Routes.SLEEP_SOUNDS) { launchSingleTop = true } },
+        )
+    }
             composable(Routes.SETTINGS) {
                 SettingsScreen(
                     vm,
@@ -233,7 +239,7 @@ private fun HomeScreen(
                         if (!ui.hasActiveMedia) {
                             Text("Choose a station or podcast to start listening")
                         } else {
-                            NowPlayingScreen(vm, onClose = null)
+                            NowPlayingScreen(vm, onClose = null, onOpenSleepSounds = onOpenSleepSounds)
                         }
                     }
                 }
