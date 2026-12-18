@@ -13,6 +13,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+sealed interface ArtworkLookup {
+    data class Found(val url: String) : ArtworkLookup
+    data class NoMatch(val reason: String) : ArtworkLookup
+    data class Failed(val reason: String) : ArtworkLookup
+}
+
 /**
  * Looks up cover art for a track through the iTunes Search API, which needs no key. Results,
  * including misses, are cached in memory so a song repeated on air costs one request.
@@ -23,21 +29,31 @@ class TrackArtworkClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
-    private val cache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > CACHE_SIZE
+    private val cache = object : LinkedHashMap<String, ArtworkLookup>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ArtworkLookup>?) = size > CACHE_SIZE
     }
 
     /** Returns a 600 px artwork URL, or null when the search finds no matching song. */
-    suspend fun artworkFor(track: TrackInfo): String? {
-        if (!track.isSong) return null
+    suspend fun artworkFor(track: TrackInfo): String? =
+        (lookup(track) as? ArtworkLookup.Found)?.url
+
+    /** Looks up artwork for [track], distinguishing misses from network/HTTP errors. */
+    suspend fun lookup(track: TrackInfo): ArtworkLookup {
+        if (!track.isSong) return ArtworkLookup.NoMatch("not_a_song")
         val key = track.display.lowercase()
-        mutex.withLock { cache[key] }?.let { return it.ifEmpty { null } }
-        val found = runCatching { search(track) }.getOrElse { return null } // network errors are not cached
-        mutex.withLock { cache[key] = found.orEmpty() }
-        return found
+        mutex.withLock { cache[key] }?.let { return it }
+        val result = try {
+            search(track)
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            val reason = t.message?.trim()?.takeIf { it.isNotEmpty() } ?: t.javaClass.simpleName
+            return ArtworkLookup.Failed(reason.take(80)) // errors are not cached
+        }
+        mutex.withLock { cache[key] = result }
+        return result
     }
 
-    private suspend fun search(track: TrackInfo): String? = withContext(Dispatchers.IO) {
+    private suspend fun search(track: TrackInfo): ArtworkLookup = withContext(Dispatchers.IO) {
         val url = baseUrl.toHttpUrl().newBuilder()
             .addQueryParameter("term", "${track.artist} ${track.title}")
             .addQueryParameter("media", "music")
@@ -49,11 +65,14 @@ class TrackArtworkClient(
             if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code}")
             val body = response.body.string()
             val results = json.decodeFromString(SearchResponse.serializer(), body).results
+            if (results.isEmpty()) return@withContext ArtworkLookup.NoMatch("empty_results")
             val candidates = results.mapNotNull { r ->
                 val art = r.artworkUrl100 ?: return@mapNotNull null
                 ArtworkCandidate(r.artistName.orEmpty(), r.trackName.orEmpty(), art)
             }
-            ArtworkMatcher.pick(track, candidates)?.let { ArtworkMatcher.upscale(it.artworkUrl) }
+            val match = ArtworkMatcher.pick(track, candidates)
+                ?: return@withContext ArtworkLookup.NoMatch("no_exact_match")
+            ArtworkLookup.Found(ArtworkMatcher.upscale(match.artworkUrl))
         }
     }
 

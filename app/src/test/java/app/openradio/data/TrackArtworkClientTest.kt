@@ -46,4 +46,39 @@ class TrackArtworkClientTest {
         assertNull(client.artworkFor(track))
         assertEquals(2, server.requestCount)
     }
+
+    @Test fun lookupReturnsNoMatchForEmptyAndNonMatchingResults() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+        val emptyResult = client.lookup(TrackInfo("Unknown", "Nobody"))
+        assertEquals(app.openradio.data.remote.ArtworkLookup.NoMatch("empty_results"), emptyResult)
+
+        server.enqueue(
+            MockResponse().setBody(
+                """{"results":[{"artistName":"Other","trackName":"Song","artworkUrl100":"https://a/x/100x100bb.jpg"}]}""",
+            ),
+        )
+        val noMatchResult = client.lookup(TrackInfo("Different", "Artist"))
+        assertEquals(app.openradio.data.remote.ArtworkLookup.NoMatch("no_exact_match"), noMatchResult)
+
+        // Cached: second call makes no request.
+        assertEquals(emptyResult, client.lookup(TrackInfo("Unknown", "Nobody")))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun lookupReturnsFailedOnHttp503AndDoesNotCache() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(
+            MockResponse().setBody(
+                """{"results":[{"artistName":"Artist","trackName":"Retry Song","artworkUrl100":"https://a/z/100x100bb.jpg"}]}""",
+            ),
+        )
+        val track = TrackInfo("Retry Song", "Artist")
+        val first = client.lookup(track)
+        org.junit.Assert.assertTrue(first is app.openradio.data.remote.ArtworkLookup.Failed)
+        assertEquals(
+            app.openradio.data.remote.ArtworkLookup.Found("https://a/z/600x600bb.jpg"),
+            client.lookup(track),
+        )
+        assertEquals(2, server.requestCount)
+    }
 }
