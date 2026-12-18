@@ -75,7 +75,7 @@ class SleepSoundService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (mediaItem != null && player.playWhenReady) {
+                if (mediaItem != null && fadesInOnMediaItemTransition(player.playWhenReady, reason)) {
                     lastStartedMediaId = mediaItem.mediaId
                     startFadeIn()
                 } else if (mediaItem == null) {
@@ -245,6 +245,17 @@ class SleepSoundService : MediaSessionService() {
         internal const val FADE_IN_TICK_MS = 50L
     }
 }
+
+/**
+ * Whether a media item transition should restart the 2-second fade-in. Only a new sound (playlist
+ * replaced) or an explicit seek counts; `REPEAT_MODE_ONE` reports every loop wrap as a
+ * [Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT] transition, which must not dip the volume.
+ */
+internal fun fadesInOnMediaItemTransition(playWhenReady: Boolean, reason: Int): Boolean =
+    playWhenReady && (
+        reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED ||
+            reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+        )
 
 /**
  * Keeps the 2-second fade-in factor and the [SleepTimer] fade-out factor independent so updating

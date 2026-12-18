@@ -36,6 +36,17 @@ class SleepVolumeMixerTest {
     }
 
     @Test
+    fun fadeInRestartsOnlyForNewSoundOrSeekWhilePlaying() {
+        assertTrue(fadesInOnMediaItemTransition(true, androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED))
+        assertTrue(fadesInOnMediaItemTransition(true, androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK))
+        // REPEAT_MODE_ONE reports every loop wrap as REPEAT; it must not dip the volume.
+        assertFalse(fadesInOnMediaItemTransition(true, androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT))
+        assertFalse(fadesInOnMediaItemTransition(true, androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO))
+        // Paused: the fade starts from onPlayWhenReadyChanged instead.
+        assertFalse(fadesInOnMediaItemTransition(false, androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED))
+    }
+
+    @Test
     fun sleepTimerFadesOutAndExpiresThroughMixer() {
         val dispatcher = StandardTestDispatcher()
         val scope = TestScope(dispatcher)
