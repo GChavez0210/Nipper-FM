@@ -214,6 +214,12 @@ class PlaybackConnection(private val context: Context) {
         }
     }
 
+    /** Pauses active radio/podcast playback without waking an unconnected service. */
+    fun pauseIfPlaying() {
+        val c = controller ?: return
+        if (c.playWhenReady || c.isPlaying) c.pause()
+    }
+
     fun setPlaybackSpeed(speed: Float) = withController { c ->
         c.setPlaybackSpeed(speed.coerceIn(0.5f, 3.0f))
     }

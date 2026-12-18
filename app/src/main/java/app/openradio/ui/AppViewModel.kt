@@ -23,6 +23,7 @@ import app.openradio.domain.OnAirEntry
 import app.openradio.domain.PlaybackPrefs
 import app.openradio.domain.PresetOrdering
 import app.openradio.domain.SavedStation
+import app.openradio.domain.SleepSound
 import app.openradio.domain.Station
 import app.openradio.domain.StreamFeed
 import app.openradio.domain.SurprisePicker
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -52,6 +54,7 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
     private val repo = container.stations
     private val directory: StationDirectory = container.directory
     val playback = container.playback
+    val sleepSounds = container.sleepSounds
 
     val explore = ExploreController(viewModelScope, directory)
     val podcasts = PodcastsController(viewModelScope, container.podcasts, playback, ::showMessage)
@@ -100,6 +103,12 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
     init {
         playback.connect()
         explore.reload()
+        // Stop any active sleep sound whenever radio or podcast playback begins.
+        viewModelScope.launch {
+            playback.state.map { it.isPlaying }.distinctUntilChanged().collect { playing ->
+                if (playing) sleepSounds.stop()
+            }
+        }
     }
 
     private var countryDetectionStarted = false
@@ -195,7 +204,20 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
         }
     }
 
-    fun play(station: Station) = playback.play(station)
+    fun play(station: Station) {
+        sleepSounds.stop()
+        playback.play(station)
+    }
+
+    fun playSleepSound(sound: SleepSound) {
+        playback.pauseIfPlaying()
+        sleepSounds.play(sound)
+    }
+
+    fun toggleSleepSound() {
+        if (!sleepSounds.state.value.isPlaying) playback.pauseIfPlaying()
+        sleepSounds.toggle()
+    }
 
     fun playStationShortcut(stationId: String) {
         viewModelScope.launch {
