@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -103,12 +102,7 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
     init {
         playback.connect()
         explore.reload()
-        // Stop any active sleep sound whenever radio or podcast playback begins.
-        viewModelScope.launch {
-            playback.state.map { it.isPlaying }.distinctUntilChanged().collect { playing ->
-                if (playing) sleepSounds.stop()
-            }
-        }
+        // RadioService stops any sleep sound when radio or podcast playback starts, from any surface.
     }
 
     private var countryDetectionStarted = false
@@ -181,6 +175,17 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
 
     fun sleepTimerOpened() {
         _pendingOpenSleepTimer.value = false
+    }
+
+    private val _pendingOpenSleepSounds = MutableStateFlow(false)
+    val pendingOpenSleepSounds = _pendingOpenSleepSounds.asStateFlow()
+
+    fun requestOpenSleepSounds() {
+        _pendingOpenSleepSounds.value = true
+    }
+
+    fun sleepSoundsOpened() {
+        _pendingOpenSleepSounds.value = false
     }
 
     private val _pendingOpenLastStation = MutableStateFlow(false)

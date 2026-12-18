@@ -876,6 +876,9 @@ class RadioService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // Radio or a podcast started from any surface (app, widget, tile, Android Auto, media
+            // button): stop a sleep sound outright rather than leave it paused by focus loss.
+            if (isPlaying) container.sleepSounds.stop()
             val podcast = currentPodcast
             if (podcast != null) {
                 if (!isPlaying) {

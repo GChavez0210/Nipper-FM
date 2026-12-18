@@ -116,6 +116,8 @@ class SleepSoundConnection(private val context: Context) {
     /** Stops playback and clears any sleep timer without waking an unconnected service. */
     fun stop() {
         val c = controller ?: return
+        // Nothing loaded and no timer: skip the round trip (RadioService calls this on every play).
+        if (c.mediaItemCount == 0 && c.sessionExtras.getLong(SessionKeys.EXTRA_SLEEP_ENDS_AT, 0L) == 0L) return
         c.sendCustomCommand(
             SessionCommand(SessionKeys.CMD_SLEEP, Bundle.EMPTY),
             Bundle().apply { putInt(SessionKeys.ARG_MINUTES, 0) },
