@@ -109,7 +109,7 @@ class SleepSoundService : MediaSessionService() {
         val activityIntent = PendingIntent.getActivity(
             this,
             NOTIFICATION_ID,
-            Intent(this, MainActivity::class.java),
+            Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_SLEEP_SOUNDS),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 

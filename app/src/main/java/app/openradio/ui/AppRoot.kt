@@ -101,6 +101,13 @@ fun AppRoot(vm: AppViewModel) {
             vm.sleepTimerOpened()
         }
     }
+    val openSleepSounds by vm.pendingOpenSleepSounds.collectAsState()
+    LaunchedEffect(openSleepSounds) {
+        if (openSleepSounds) {
+            nav.navigate(Routes.SLEEP_SOUNDS) { launchSingleTop = true }
+            vm.sleepSoundsOpened()
+        }
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         NavHost(
             navController = nav, startDestination = Routes.HOME,
