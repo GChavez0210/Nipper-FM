@@ -338,7 +338,9 @@ fun NowPlayingScreen(
         ) {
             // Editorial top header with drag-down-to-close gesture
             val latestOnClose by rememberUpdatedState(onClose)
-            Row(
+            // A Box rather than a Row so the station name and stream details sit at the true
+            // center, regardless of the different widths of the left and right buttons.
+            Box(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp, bottom = 6.dp)
@@ -354,10 +356,13 @@ fun NowPlayingScreen(
                             onDragEnd = { if (dragY > 56.dp.toPx()) latestOnClose?.invoke() },
                         )
                     },
-                verticalAlignment = Alignment.CenterVertically,
+                contentAlignment = Alignment.Center,
             ) {
                 if (onClose != null) {
-                    IconButton(onClick = onClose, modifier = Modifier.size(42.dp)) {
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.align(Alignment.CenterStart).size(42.dp),
+                    ) {
                         Icon(
                             Icons.Filled.KeyboardArrowDown,
                             contentDescription = "Close Now Playing",
@@ -365,11 +370,10 @@ fun NowPlayingScreen(
                             modifier = Modifier.size(28.dp),
                         )
                     }
-                } else {
-                    Spacer(Modifier.size(42.dp))
                 }
                 Column(
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    // Clears the 80 dp Cast and More buttons on each side so text stays centered.
+                    modifier = Modifier.padding(horizontal = 84.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -389,7 +393,10 @@ fun NowPlayingScreen(
                         extraDetail = bitrateDetail,
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     CastPlatform.CastRouteButton(
                         modifier = Modifier.size(40.dp),
                         tint = MaterialTheme.colorScheme.onSurface,
@@ -800,17 +807,6 @@ fun NowPlayingScreen(
                         onClick = {
                             vm.playback.addSleepMinutes(15)
                             showMoreSheet = false
-                        },
-                    )
-                }
-                if (onOpenSleepSounds != null) {
-                    MoreOptionRow(
-                        icon = Icons.Outlined.Bedtime,
-                        title = "Sleep sounds",
-                        subtitle = "Switch to rain, ocean, fire, or noise",
-                        onClick = {
-                            showMoreSheet = false
-                            onOpenSleepSounds()
                         },
                     )
                 }
