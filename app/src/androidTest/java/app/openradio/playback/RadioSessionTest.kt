@@ -58,6 +58,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import app.openradio.R as AppR
 
 @OptIn(UnstableApi::class)
 class RadioSessionTest {
@@ -111,6 +112,36 @@ class RadioSessionTest {
                 assertTrue(browser.playWhenReady)
             } finally {
                 vm.viewModelScope.cancel()
+            }
+        }
+    }
+
+    /**
+     * Radio started by an external controller (widget, tile, Android Auto) with no AppViewModel
+     * alive must stop an active sleep sound, not leave it paused with a stale notification.
+     */
+    @Test
+    fun externallyStartedRadioStopsActiveSleepSound() = withBrowser { browser ->
+        withServer { server ->
+            val station = station(server)
+            val audio = wav(seconds = 20)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = audioResponse(audio)
+            }
+            val sleep = app.container.sleepSounds
+            try {
+                sleep.play("rain", "Rain", AppR.raw.sleep_rain)
+                withTimeout(10_000) { sleep.state.first { it.soundId == "rain" && it.isPlaying } }
+
+                browser.setMediaItem(station.toMediaItem(playable = true))
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+
+                withTimeout(10_000) { sleep.state.first { it.soundId == null && !it.isPlaying } }
+                assertTrue(browser.isPlaying)
+            } finally {
+                sleep.stop()
             }
         }
     }

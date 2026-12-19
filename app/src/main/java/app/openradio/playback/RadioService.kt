@@ -67,6 +67,7 @@ import androidx.media3.session.SessionResult
 import app.openradio.MainActivity
 import app.openradio.R
 import app.openradio.RadioApp
+import app.openradio.data.remote.ArtworkLookup
 import app.openradio.data.remote.NowPlayingClient
 import app.openradio.data.remote.RadioBrowserClient
 import app.openradio.data.remote.TrackArtworkClient
@@ -83,6 +84,7 @@ import app.openradio.domain.ExtInfOutcome
 import app.openradio.domain.ExternalNowPlayingEndpoint
 import app.openradio.domain.FailureKind
 import app.openradio.domain.HlsMetadataParser
+import app.openradio.domain.isHttpImageUrl
 import app.openradio.domain.NowPlayingResult
 import app.openradio.domain.PlaybackErrorClassifier
 import app.openradio.domain.PlaybackPrefs
@@ -256,6 +258,9 @@ class RadioService : MediaLibraryService() {
     private val nowPlayingClient get() = container.nowPlayingClient
     private var artworkJob: Job? = null
     private var enrichedStreamArtwork: android.net.Uri? = null
+    private val loggedArtworkMissKeys = object : LinkedHashMap<String, Unit>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > 256
+    }
     private var podcastArtworkJob: Job? = null
     private var externalNowPlayingJob: Job? = null
     private var songIdentifyFocusJob: Job? = null
@@ -871,6 +876,9 @@ class RadioService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // Radio or a podcast started from any surface (app, widget, tile, Android Auto, media
+            // button): stop a sleep sound outright rather than leave it paused by focus loss.
+            if (isPlaying) container.sleepSounds.stop()
             val podcast = currentPodcast
             if (podcast != null) {
                 if (!isPlaying) {
@@ -996,7 +1004,7 @@ class RadioService : MediaLibraryService() {
             if (icy != null) {
                 hasInBandTrackMetadata = true
                 cancelExternalNowPlayingPoller()
-                val url = icy.url?.trim()?.takeIf(::looksLikeImageUrl)
+                val url = icy.url?.trim()?.takeIf(::isHttpImageUrl)
                 latestTrackPacket = TrackPacket(
                     mediaId = mediaId,
                     title = icy.title,
@@ -1441,26 +1449,43 @@ class RadioService : MediaLibraryService() {
         artworkJob = scope.launch {
             // Confirm persisted preference on cold start before making any network request.
             if (!prefsRepo.playbackPrefs.first().trackArtwork) return@launch
-            val url = artworkClient.artworkFor(track) ?: return@launch
-            val nowMeta = activePlayer.mediaMetadata
-            if (!playbackPrefs.trackArtwork ||
-                activePlayer.currentMediaItem?.mediaId != mediaId ||
-                nowMeta.title?.toString()?.trim().orEmpty() != rawTitle ||
-                nowMeta.artist?.toString()?.trim().orEmpty() != rawArtist ||
-                currentTrack() != track
-            ) return@launch
-            sessionPlayer.updateEnrichment(
-                TrackInfoPlayer.Enrichment(
-                    mediaId = mediaId,
-                    rawTitle = rawTitle,
-                    rawArtist = rawArtist,
-                    track = track,
-                    artworkUri = url.toUri(),
-                    clearEmbeddedArtwork = clearEmbedded,
-                ),
-            )
-            if (isCastingRemote) castAdapter.refreshTrackMetadata()
+            val country = java.util.Locale.getDefault().country
+            when (val result = artworkClient.lookup(track, country)) {
+                is ArtworkLookup.Found -> {
+                    val nowMeta = activePlayer.mediaMetadata
+                    if (!playbackPrefs.trackArtwork ||
+                        activePlayer.currentMediaItem?.mediaId != mediaId ||
+                        nowMeta.title?.toString()?.trim().orEmpty() != rawTitle ||
+                        nowMeta.artist?.toString()?.trim().orEmpty() != rawArtist ||
+                        currentTrack() != track
+                    ) return@launch
+                    sessionPlayer.updateEnrichment(
+                        TrackInfoPlayer.Enrichment(
+                            mediaId = mediaId,
+                            rawTitle = rawTitle,
+                            rawArtist = rawArtist,
+                            track = track,
+                            artworkUri = result.url.toUri(),
+                            clearEmbeddedArtwork = clearEmbedded,
+                        ),
+                    )
+                    if (isCastingRemote) castAdapter.refreshTrackMetadata()
+                }
+                is ArtworkLookup.NoMatch, is ArtworkLookup.Failed -> {
+                    if (playbackPrefs.trackArtwork) {
+                        recordArtworkMiss(station, track, result)
+                    }
+                }
+            }
         }
+    }
+
+    private fun recordArtworkMiss(station: Station, track: app.openradio.domain.TrackInfo, result: ArtworkLookup) {
+        val (kind, detail) = formatArtworkMissDetail(track, result) ?: return
+        val key = "${station.id}|${track.display.lowercase()}|$kind"
+        if (loggedArtworkMissKeys.containsKey(key)) return
+        loggedArtworkMissKeys[key] = Unit
+        logEvent("artwork_miss", detail, station = station)
     }
 
     private var lastNotifiedCollections: Set<String> = emptySet()
@@ -1480,10 +1505,6 @@ class RadioService : MediaLibraryService() {
         }
         lastNotifiedCollections = names.toSet()
     }
-
-    private fun looksLikeImageUrl(url: String): Boolean =
-        url.startsWith("http", ignoreCase = true) &&
-            Regex("\\.(jpe?g|png|webp)(\\?.*)?$", RegexOption.IGNORE_CASE).containsMatchIn(url)
 
     /** After a long pause the buffered audio is stale; rejoin the live edge. */
     private fun jumpToLive() {
@@ -2349,4 +2370,15 @@ class RadioService : MediaLibraryService() {
         private const val CONTENT_STYLE_LIST_ITEM = 1
         private const val CONTENT_STYLE_GRID_ITEM = 2
     }
+}
+
+internal fun formatArtworkMissDetail(
+    track: app.openradio.domain.TrackInfo,
+    result: ArtworkLookup,
+): Pair<String, String>? = when (result) {
+    is ArtworkLookup.Found -> null
+    is ArtworkLookup.NoMatch -> "no_match" to
+        "itunes_no_match artist=${track.artist.orEmpty().trim().take(60)} title=${track.title.trim().take(60)}"
+    is ArtworkLookup.Failed -> "error" to
+        "itunes_error ${result.reason.trim().take(80)} artist=${track.artist.orEmpty().trim().take(40)} title=${track.title.trim().take(40)}"
 }

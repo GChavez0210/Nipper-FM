@@ -64,6 +64,8 @@ data class PlayerUiState(
     val trackSong: String? = null,
     /** Cover art for the current song, when the stream or a lookup supplied one. */
     val trackArtworkUrl: String? = null,
+    /** Embedded ID3 APIC cover art bytes for the current song (in-process only; never cast). */
+    val trackArtwork: EmbeddedArtwork? = null,
     val isPlaying: Boolean = false,
     /** True when the current stream exposes a native seekable live window (e.g. HLS DVR). */
     val seekableLive: Boolean = false,
@@ -103,6 +105,7 @@ class PlaybackConnection(private val context: Context) {
     private var controller: MediaController? = null
     private var connecting = false
     private val queued = mutableListOf<(MediaController) -> Unit>()
+    private var cachedArtwork: EmbeddedArtwork? = null
 
     fun connect() {
         if (controller != null || connecting) return
@@ -209,6 +212,12 @@ class PlaybackConnection(private val context: Context) {
             c.playWhenReady -> c.pause()
             else -> { c.prepare(); c.play() }
         }
+    }
+
+    /** Pauses active radio/podcast playback without waking an unconnected service. */
+    fun pauseIfPlaying() {
+        val c = controller ?: return
+        if (c.playWhenReady || c.isPlaying) c.pause()
     }
 
     fun setPlaybackSpeed(speed: Float) = withController { c ->
@@ -411,17 +420,13 @@ class PlaybackConnection(private val context: Context) {
         } else {
             null
         }
-        val trackArt = if (station != null) {
-            c.mediaMetadata.artworkUri?.toString()
-                ?.takeIf {
-                    track != null &&
-                        it != station.effectiveLogoUrl &&
-                        it != item?.mediaMetadata?.artworkUri?.toString() &&
-                        !ArtworkContentProvider.isDefaultLogoUri(it)
-                }
-        } else {
-            null
-        }
+        val (rawArtBytes, trackArt) = resolveTrackArtwork(
+            mediaMetadata = c.mediaMetadata,
+            station = station,
+            itemArtworkUri = item?.mediaMetadata?.artworkUri?.toString(),
+            hasTrack = track != null,
+        )
+        val trackArtwork = memoizeEmbeddedArtwork(item?.mediaId, rawArtBytes)
 
         val win = if (podcast == null) liveWindowMs(c) else 0L
         val seekable = item != null && podcast == null && c.isCurrentMediaItemLive && c.isCurrentMediaItemSeekable &&
@@ -483,6 +488,7 @@ class PlaybackConnection(private val context: Context) {
             trackArtist = track?.artist,
             trackSong = track?.title,
             trackArtworkUrl = trackArt,
+            trackArtwork = trackArtwork,
             isPlaying = c.isPlaying,
             seekableLive = seekable,
             timeShift = timeShift,
@@ -545,6 +551,21 @@ class PlaybackConnection(private val context: Context) {
         )
     }
 
+    private fun memoizeEmbeddedArtwork(mediaId: String?, bytes: ByteArray?): EmbeddedArtwork? {
+        if (bytes == null || bytes.isEmpty()) {
+            cachedArtwork = null
+            return null
+        }
+        val key = "${mediaId.orEmpty()}:${bytes.size}"
+        val existing = cachedArtwork
+        if (existing != null && existing.key == key && existing.bytes.contentEquals(bytes)) {
+            return existing
+        }
+        val created = EmbeddedArtwork(bytes.copyOf(), key)
+        cachedArtwork = created
+        return created
+    }
+
     companion object {
 
         /**
@@ -580,4 +601,32 @@ class PlaybackConnection(private val context: Context) {
             }
         }
     }
+}
+
+/**
+ * In-process holder for embedded ID3 APIC artwork bytes. Memoized in [PlaybackConnection] so
+ * per-poll [PlayerUiState] updates keep the same reference and avoid recomposition/decode churn.
+ */
+class EmbeddedArtwork(val bytes: ByteArray, val key: String) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is EmbeddedArtwork && key == other.key && bytes.contentEquals(other.bytes))
+
+    override fun hashCode(): Int = 31 * key.hashCode() + bytes.contentHashCode()
+}
+
+internal fun resolveTrackArtwork(
+    mediaMetadata: androidx.media3.common.MediaMetadata,
+    station: Station?,
+    itemArtworkUri: String?,
+    hasTrack: Boolean,
+): Pair<ByteArray?, String?> {
+    if (station == null || !hasTrack) return null to null
+    val embedded = mediaMetadata.artworkData?.takeIf { it.isNotEmpty() }
+    if (embedded != null) return embedded to null
+    val url = mediaMetadata.artworkUri?.toString()?.takeIf {
+        it != station.effectiveLogoUrl &&
+            it != itemArtworkUri &&
+            !ArtworkContentProvider.isDefaultLogoUri(it)
+    }
+    return null to url
 }

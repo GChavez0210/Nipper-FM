@@ -16,6 +16,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -43,14 +44,14 @@ val LocalNeumorphicStyle = staticCompositionLocalOf {
     NeumorphicStyle(
         isDark = true,
         isFlatHighContrast = false,
-        lightShadow = Color(0xFF2D313D),
-        darkShadow = Color(0xFF0B0C0F),
-        raisedTopLeft = Color(0xFF252831),
-        raisedBottomRight = Color(0xFF1C1E25),
-        insetTopLeft = Color(0xFF131419),
-        insetBottomRight = Color(0xFF22252E),
-        bevelLight = Color(0xFF363B48),
-        bevelDark = Color(0xFF121318),
+        lightShadow = Color(0xFF282D3B),
+        darkShadow = Color(0xFF07080B),
+        raisedTopLeft = Color(0xFF202533),
+        raisedBottomRight = Color(0xFF161922),
+        insetTopLeft = Color(0xFF0C0E13),
+        insetBottomRight = Color(0xFF171B24),
+        bevelLight = Color(0xFF343B4E),
+        bevelDark = Color(0xFF12151D),
     )
 }
 
@@ -60,10 +61,10 @@ fun buildNeumorphicStyle(dark: Boolean, style: DarkStyle): NeumorphicStyle = whe
         isFlatHighContrast = false,
         lightShadow = Color(0xFFFFFFFF),
         darkShadow = Color(0xFFC9D4E4),
-        raisedTopLeft = Color(0xFFFAFBFD),
-        raisedBottomRight = Color(0xFFEEF2F8),
-        insetTopLeft = Color(0xFFE1E8F2),
-        insetBottomRight = Color(0xFFF9FBFE),
+        raisedTopLeft = Color(0xFFFFFFFF),
+        raisedBottomRight = Color(0xFFF3F6FB),
+        insetTopLeft = Color(0xFFE7EDF6),
+        insetBottomRight = Color(0xFFF7FAFE),
         bevelLight = Color(0xFFFFFFFF),
         bevelDark = Color(0xFFD2DCEB),
     )
@@ -82,14 +83,14 @@ fun buildNeumorphicStyle(dark: Boolean, style: DarkStyle): NeumorphicStyle = whe
     else -> NeumorphicStyle(
         isDark = true,
         isFlatHighContrast = false,
-        lightShadow = Color(0xFF2C303C),
-        darkShadow = Color(0xFF0B0C10),
-        raisedTopLeft = Color(0xFF252832),
-        raisedBottomRight = Color(0xFF1C1E25),
-        insetTopLeft = Color(0xFF121318),
-        insetBottomRight = Color(0xFF21242C),
-        bevelLight = Color(0xFF353A47),
-        bevelDark = Color(0xFF121317),
+        lightShadow = Color(0xFF282D3B),
+        darkShadow = Color(0xFF07080B),
+        raisedTopLeft = Color(0xFF202533),
+        raisedBottomRight = Color(0xFF161922),
+        insetTopLeft = Color(0xFF0C0E13),
+        insetBottomRight = Color(0xFF171B24),
+        bevelLight = Color(0xFF343B4E),
+        bevelDark = Color(0xFF12151D),
     )
 }
 
@@ -101,14 +102,15 @@ fun buildColorScheme(accent: Accent, dark: Boolean, style: DarkStyle): ColorSche
     }
     val primary = if (dark) accent.dark else accent.light
     val onPrimary = ColorMath.onColor(primary)
-    val container = ColorMath.blend(primary, s.surface, if (dark) 0.22 else 0.14)
+    val container = ColorMath.blend(primary, s.surface, if (dark) 0.20 else 0.14)
+    val secondarySurface = if (dark) 0xFF9EA6BA else 0xFF4F586C
     val errorColor = if (dark) 0xFFFF8A80 else 0xFFB3261E
     val base = if (dark) darkColorScheme() else lightColorScheme()
     return base.copy(
         primary = primary.c(), onPrimary = onPrimary.c(),
         primaryContainer = container.c(), onPrimaryContainer = s.onSurface.c(),
-        secondary = primary.c(), onSecondary = onPrimary.c(),
-        secondaryContainer = container.c(), onSecondaryContainer = s.onSurface.c(),
+        secondary = secondarySurface.c(), onSecondary = ColorMath.onColor(secondarySurface).c(),
+        secondaryContainer = s.containerHigh.c(), onSecondaryContainer = s.onSurface.c(),
         tertiary = primary.c(), onTertiary = onPrimary.c(),
         background = s.background.c(), onBackground = s.onSurface.c(),
         surface = s.surface.c(), onSurface = s.onSurface.c(),
@@ -122,29 +124,47 @@ fun buildColorScheme(accent: Accent, dark: Boolean, style: DarkStyle): ColorSche
 }
 
 /**
- * Tactile raised soft-neumorphic surface (or crisp flat surface in High-Contrast Flat mode).
+ * Hi-Fi tactile elevated surface with a subtle vertical tonal gradient and crisp 1px top-edge
+ * specular hairline (or flat crisp outline in High-Contrast OLED mode).
  */
 @Composable
 fun Modifier.neuRaised(
-    shape: CornerBasedShape = RoundedCornerShape(22.dp),
-    elevation: Dp = 6.dp,
+    shape: CornerBasedShape = RoundedCornerShape(20.dp),
+    elevation: Dp = 5.dp,
     accentGlow: Color? = null,
     borderWidth: Dp = 1.dp,
 ): Modifier {
     val style = LocalNeumorphicStyle.current
-    val color = if (elevation >= 4.dp) style.raisedTopLeft else style.raisedBottomRight
-    val surface = clip(shape).background(color, shape)
-    return when {
-        style.isFlatHighContrast -> surface.border(borderWidth, accentGlow ?: style.bevelLight, shape)
-        accentGlow != null -> surface.border(borderWidth, accentGlow.copy(alpha = 0.35f), shape)
-        else -> surface
+    if (style.isFlatHighContrast) {
+        return clip(shape)
+            .background(style.raisedTopLeft, shape)
+            .border(borderWidth, accentGlow ?: style.bevelLight, shape)
     }
+    val fillBrush = if (elevation >= 4.dp) {
+        Brush.verticalGradient(listOf(style.raisedTopLeft, style.raisedBottomRight))
+    } else {
+        Brush.verticalGradient(listOf(style.raisedBottomRight, style.raisedBottomRight))
+    }
+    val edgeBrush = when {
+        accentGlow != null -> Brush.verticalGradient(
+            listOf(accentGlow.copy(alpha = 0.55f), accentGlow.copy(alpha = 0.18f)),
+        )
+        style.isDark -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.02f)),
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.90f), style.bevelDark.copy(alpha = 0.55f)),
+        )
+    }
+    return clip(shape)
+        .background(fillBrush, shape)
+        .border(borderWidth, edgeBrush, shape)
 }
 
-/** Low-emphasis surface for text inputs, selection, and grouped controls. */
+/** Low-emphasis recessed surface for search inputs, active tracks, and grouped controls. */
 @Composable
 fun Modifier.neuInset(
-    shape: CornerBasedShape = RoundedCornerShape(24.dp),
+    shape: CornerBasedShape = RoundedCornerShape(22.dp),
     depth: Dp = 4.dp,
     accentBorder: Color? = null,
 ): Modifier {
@@ -153,17 +173,98 @@ fun Modifier.neuInset(
     val surface = clip(shape).background(color, shape)
     return when {
         style.isFlatHighContrast -> surface.border(1.dp, accentBorder ?: style.bevelLight, shape)
-        accentBorder != null -> surface.border(1.dp, accentBorder.copy(alpha = 0.45f), shape)
-        else -> surface
+        accentBorder != null -> surface.border(1.dp, accentBorder.copy(alpha = 0.52f), shape)
+        style.isDark -> surface.border(
+            1.dp,
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.04f), Color.White.copy(alpha = 0.08f))),
+            shape,
+        )
+        else -> surface.border(1.dp, style.bevelDark.copy(alpha = 0.55f), shape)
     }
 }
 
+/**
+ * Translucent dark-glass / frosted light capsule for floating bottom dock, mini player, and pills.
+ */
+@Composable
+fun Modifier.glassSurface(
+    shape: CornerBasedShape = RoundedCornerShape(28.dp),
+    tint: Color? = null,
+    borderTint: Color? = null,
+): Modifier {
+    val style = LocalNeumorphicStyle.current
+    if (style.isFlatHighContrast) {
+        return clip(shape)
+            .background(if (tint != null) Color(0xFF0B0D11) else Color(0xFF0E1014), shape)
+            .then(if (tint != null) Modifier.background(tint.copy(alpha = 0.16f), shape) else Modifier)
+            .border(1.dp, borderTint ?: style.bevelLight, shape)
+    }
+    val baseBg = if (style.isDark) Color(0xEE181B24) else Color(0xF5FFFFFF)
+    val borderBrush = when {
+        borderTint != null -> Brush.verticalGradient(
+            listOf(borderTint.copy(alpha = 0.55f), borderTint.copy(alpha = 0.15f)),
+        )
+        style.isDark -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f)),
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color.White, style.bevelDark.copy(alpha = 0.65f)),
+        )
+    }
+    return clip(shape)
+        .background(baseBg, shape)
+        .then(
+            if (tint != null) {
+                Modifier.background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            tint.copy(alpha = if (style.isDark) 0.24f else 0.14f),
+                            tint.copy(alpha = if (style.isDark) 0.10f else 0.05f),
+                        ),
+                    ),
+                    shape,
+                )
+            } else {
+                Modifier
+            },
+        )
+        .border(1.dp, borderBrush, shape)
+}
+
+/** Tabular-numeral helper for timers, bitrates, and playback timestamps. */
+fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
+
 private val base = Typography()
 private val AppTypography = base.copy(
-    headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold),
-    titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold),
-    titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-    displaySmall = TextStyle(fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.ExtraBold),
+    displaySmall = TextStyle(
+        fontSize = 36.sp,
+        lineHeight = 42.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.8).sp,
+    ),
+    headlineMedium = base.headlineMedium.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.5).sp,
+    ),
+    headlineSmall = base.headlineSmall.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.3).sp,
+    ),
+    titleLarge = base.titleLarge.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.3).sp,
+    ),
+    titleMedium = base.titleMedium.copy(
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.1).sp,
+    ),
+    titleSmall = base.titleSmall.copy(
+        fontWeight = FontWeight.SemiBold,
+    ),
+    labelLarge = base.labelLarge.copy(
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.sp,
+    ),
 )
 
 @Composable

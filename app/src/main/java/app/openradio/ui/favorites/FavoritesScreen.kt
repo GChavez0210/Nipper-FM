@@ -1,31 +1,44 @@
 package app.openradio.ui.favorites
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,40 +48,46 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import app.openradio.domain.FavoriteSort
-import app.openradio.domain.FavoritesQuery
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.openradio.domain.FavoriteSort
+import app.openradio.domain.FavoritesQuery
 import app.openradio.domain.PresetOrdering
 import app.openradio.domain.SavedStation
 import app.openradio.domain.Station
 import app.openradio.ui.AppViewModel
+import app.openradio.ui.components.CompactNeuSearchField
 import app.openradio.ui.components.CustomStreamDialog
 import app.openradio.ui.components.GroupAssignDialog
 import app.openradio.ui.components.LastStationShortcutCard
 import app.openradio.ui.components.MessagePanel
 import app.openradio.ui.components.NeuDropdownSelector
 import app.openradio.ui.components.NeuMenuOption
+import app.openradio.ui.components.NipperTopBar
 import app.openradio.ui.components.PinButton
 import app.openradio.ui.components.SectionHeader
+import app.openradio.ui.components.StationArt
 import app.openradio.ui.components.StationLogoDialog
 import app.openradio.ui.components.StationRow
-import app.openradio.ui.theme.neuInset
+import app.openradio.ui.theme.LocalNeumorphicStyle
 import app.openradio.ui.theme.neuRaised
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FavoritesScreen(
     vm: AppViewModel,
     currentStationId: String?,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
+    onOpenSettings: () -> Unit = {},
     onOpenNowPlaying: () -> Unit = {},
 ) {
     val favorites by vm.favorites.collectAsState()
@@ -79,195 +98,87 @@ fun FavoritesScreen(
     val lastStation by vm.lastStation.collectAsState()
 
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     var editingStationGroup by remember { mutableStateOf<SavedStation?>(null) }
     var editingStationLogo by remember { mutableStateOf<Station?>(null) }
-    var manageCarPresets by remember { mutableStateOf(false) }
+    var actionSheetStation by remember { mutableStateOf<SavedStation?>(null) }
+    var confirmingDeleteGroup by remember { mutableStateOf<String?>(null) }
+    var showCarPresetsSheet by remember { mutableStateOf(false) }
     var showNewGroupDialog by remember { mutableStateOf(false) }
     var showCustomStreamDialog by remember { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(FavoriteSort.RecentlyAdded) }
 
-    val pinned = favorites.filter { it.pinnedOrder != null }.sortedBy { it.pinnedOrder }
-    val filteredFavorites = remember(favorites, selectedGroup, manageCarPresets, searchQuery, sort) {
+    val pinned = remember(favorites) {
+        favorites.filter { it.pinnedOrder != null }.sortedBy { it.pinnedOrder }
+    }
+    val filteredFavorites = remember(favorites, selectedGroup, searchQuery, sort) {
         val inScope = favorites.filter { saved ->
-            (!manageCarPresets || saved.pinnedOrder == null) &&
-                (selectedGroup == null || saved.inCollection(selectedGroup!!))
+            selectedGroup == null || saved.inCollection(selectedGroup!!)
         }
         FavoritesQuery.apply(inScope, searchQuery, sort)
     }
 
-    if (favorites.isEmpty() && recents.isEmpty()) {
-        Column(modifier.fillMaxSize()) {
-            MessagePanel(
-                "No favorites yet",
-                "Tap a heart to save a station.",
-                actionLabel = "Add stream",
-                onAction = { showCustomStreamDialog = true },
-                modifier = Modifier.padding(top = 48.dp),
-            )
-        }
-        if (showCustomStreamDialog) {
-            CustomStreamDialog(vm = vm, initialGroup = selectedGroup, onDismiss = { showCustomStreamDialog = false })
-        }
-        return
+    val quickAccess = remember(pinned, recents, favorites) {
+        (pinned + recents + favorites)
+            .distinctBy { it.station.id }
+            .take(4)
     }
 
-    LazyColumn(modifier.fillMaxSize()) {
-        if (currentStationId == null && lastStation != null) {
-            item(key = "fav-last-station") {
-                val last = lastStation!!
-                LastStationShortcutCard(
-                    station = last,
-                    onOpenReady = { vm.openLastStationReady(last, onOpened = onOpenNowPlaying) },
-                    onPlayNow = { vm.play(last) },
-                )
-            }
-        }
-
-        if (favorites.isNotEmpty()) {
-            item {
-                TextButton(
-                    onClick = { manageCarPresets = !manageCarPresets },
-                    modifier = Modifier.padding(start = 12.dp),
-                ) {
-                    Text(if (manageCarPresets) "Done with car presets" else "Manage car presets")
-                }
-            }
-            if (manageCarPresets) item {
-                SectionHeader("Car presets", trailing = "${pinned.size} of ${PresetOrdering.MAX_PINS}")
-            }
-            if (manageCarPresets) itemsIndexed(pinned, key = { _, s -> "pin-" + s.station.id }) { index, saved ->
-                val btnShape = RoundedCornerShape(14.dp)
-                StationRow(
-                    station = saved.station,
-                    isFavorite = true,
-                    isCurrent = saved.station.id == currentStationId,
-                    failedLastAttempt = saved.failedLastAttempt || saved.station.id in failedIds,
-                    onClick = { vm.play(saved.station) },
-                    onToggleFavorite = { vm.toggleFavorite(saved.station) },
-                    trailing = {
-                        IconButton(
-                            onClick = { vm.movePin(index, index - 1) },
-                            enabled = index > 0,
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .size(38.dp)
-                                .then(if (index > 0) Modifier.neuRaised(btnShape, 3.dp) else Modifier),
-                        ) {
-                            Icon(Icons.Filled.ArrowUpward, "Move ${saved.station.name} up")
-                        }
-                        IconButton(
-                            onClick = { vm.movePin(index, index + 1) },
-                            enabled = index < pinned.lastIndex,
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .size(38.dp)
-                                .then(if (index < pinned.lastIndex) Modifier.neuRaised(btnShape, 3.dp) else Modifier),
-                        ) {
-                            Icon(Icons.Filled.ArrowDownward, "Move ${saved.station.name} down")
-                        }
-                        PinButton(true, saved.station.name, true) { vm.togglePin(saved.station, true) }
-                    },
-                )
-            }
-
-            item {
-                val groupMenuOptions = remember(groups, favorites, selectedGroup) {
-                    buildList {
-                        add(
-                            NeuMenuOption(
-                                label = "All Favorites (${favorites.size})",
-                                value = "all",
-                                icon = Icons.Outlined.Folder,
-                            ),
+    Column(modifier.fillMaxSize()) {
+        NipperTopBar(
+            title = "Favorites",
+            actions = {
+                if (favorites.isNotEmpty()) {
+                    IconButton(onClick = { showCarPresetsSheet = true }) {
+                        Icon(
+                            Icons.Filled.DirectionsCar,
+                            contentDescription = "Manage Android Auto car presets",
+                            tint = if (pinned.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        groups.forEach { g ->
-                            val count = favorites.count { it.inCollection(g) }
-                            add(
-                                NeuMenuOption(
-                                    label = if (count > 0) "$g ($count)" else g,
-                                    value = "group:$g",
-                                    icon = Icons.Outlined.Folder,
-                                ),
-                            )
-                        }
-                        add(
-                            NeuMenuOption(
-                                label = "New collection…",
-                                value = "action:new_group",
-                                icon = Icons.Filled.Add,
-                            ),
-                        )
-                        add(
-                            NeuMenuOption(
-                                label = "Add stream…",
-                                value = "action:custom_url",
-                                icon = Icons.Filled.Link,
-                            ),
-                        )
-                        if (selectedGroup != null) {
-                            add(
-                                NeuMenuOption(
-                                    label = "Delete collection \"$selectedGroup\"",
-                                    value = "action:delete_group",
-                                    icon = Icons.Filled.DeleteOutline,
-                                ),
-                            )
-                        }
                     }
                 }
-
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        selectedGroup ?: "Favorites",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    NeuDropdownSelector(
-                        label = selectedGroup ?: "Collections",
-                        active = selectedGroup != null,
-                        options = groupMenuOptions,
-                        leadingIcon = Icons.Outlined.Folder,
-                        onSelect = { action ->
-                            when {
-                                action == "all" -> vm.selectGroup(null)
-                                action.startsWith("group:") -> vm.selectGroup(action.removePrefix("group:"))
-                                action == "action:new_group" -> showNewGroupDialog = true
-                                action == "action:custom_url" -> showCustomStreamDialog = true
-                                action == "action:delete_group" && selectedGroup != null -> vm.deleteGroup(selectedGroup!!)
-                            }
-                        },
+                IconButton(onClick = { showCustomStreamDialog = true }) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = "Add custom stream",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = "Settings",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
 
-            item(key = "fav-search") {
+        if (favorites.isEmpty() && recents.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                MessagePanel(
+                    "No favorites yet",
+                    "Tap the heart on any station in Explore to save it here, or add a custom stream URL.",
+                    actionLabel = "Add custom stream",
+                    onAction = { showCustomStreamDialog = true },
+                )
+            }
+        } else {
+            if (favorites.isNotEmpty()) {
+                // Unified recessed search bar + sort pill
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
+                    CompactNeuSearchField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search", maxLines = 1) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Clear search")
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        placeholder = "Filter favorites",
+                        onSearch = { focusManager.clearFocus() },
                         modifier = Modifier.weight(1f),
                     )
                     NeuDropdownSelector(
@@ -278,56 +189,240 @@ fun FavoritesScreen(
                         onSelect = { sort = it },
                     )
                 }
+
+                // One-tap horizontal Collections pill strip
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    item(key = "col-all") {
+                        CollectionChip(
+                            label = "All (${favorites.size})",
+                            selected = selectedGroup == null,
+                            onClick = { vm.selectGroup(null) },
+                        )
+                    }
+                    items(groups, key = { "col-$it" }) { group ->
+                        val count = favorites.count { it.inCollection(group) }
+                        CollectionChip(
+                            label = if (count > 0) "$group ($count)" else group,
+                            selected = selectedGroup == group,
+                            onClick = { vm.selectGroup(if (selectedGroup == group) null else group) },
+                        )
+                    }
+                    item(key = "col-new") {
+                        CollectionChip(
+                            label = "+ New",
+                            selected = false,
+                            onClick = { showNewGroupDialog = true },
+                        )
+                    }
+                    if (selectedGroup != null) {
+                        item(key = "col-delete") {
+                            CollectionChip(
+                                label = "Delete \"$selectedGroup\"",
+                                selected = false,
+                                isDestructive = true,
+                                onClick = { confirmingDeleteGroup = selectedGroup },
+                            )
+                        }
+                    }
+                }
             }
 
-            if (filteredFavorites.isEmpty() && searchQuery.isNotBlank()) {
-                item {
-                    MessagePanel(
-                        "No matches",
-                        "No favorites match \"${searchQuery.trim()}\".",
-                    )
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                if (currentStationId == null && lastStation != null && searchQuery.isBlank() && selectedGroup == null) {
+                    item(key = "fav-last-station") {
+                        val last = lastStation!!
+                        LastStationShortcutCard(
+                            station = last,
+                            onOpenReady = { vm.openLastStationReady(last, onOpened = onOpenNowPlaying) },
+                            onPlayNow = { vm.play(last) },
+                        )
+                    }
                 }
-            } else if (filteredFavorites.isEmpty() && selectedGroup != null) {
-                item {
-                    MessagePanel(
-                        "No stations in $selectedGroup",
-                        "Use the folder icon to add stations.",
-                    )
-                }
-            } else {
-                itemsIndexed(filteredFavorites, key = { _, s -> "fav-" + s.station.id }) { _, saved ->
-                    val isPinned = saved.pinnedOrder != null
-                    StationRow(
-                        station = saved.station,
-                        isFavorite = true,
-                        isCurrent = saved.station.id == currentStationId,
-                        failedLastAttempt = saved.failedLastAttempt || saved.station.id in failedIds,
-                        onClick = { vm.play(saved.station) },
-                        onToggleFavorite = { vm.toggleFavorite(saved.station) },
-                        trailing = {
-                            GroupTagButton(saved.collections) { editingStationGroup = saved }
-                            if (manageCarPresets) {
-                                PinButton(isPinned, saved.station.name) { vm.togglePin(saved.station, isPinned) }
+
+                // Compact 2-column quick-play grid (like Spotify quick shortcuts)
+                if (searchQuery.isBlank() && selectedGroup == null && quickAccess.size >= 2) {
+                    item(key = "quick-grid-header") {
+                        SectionHeader("Quick Play")
+                    }
+                    item(key = "quick-grid") {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            quickAccess.chunked(2).forEach { pair ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    pair.forEach { saved ->
+                                        QuickPlayTile(
+                                            station = saved.station,
+                                            isCurrent = saved.station.id == currentStationId,
+                                            onClick = { vm.play(saved.station) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
                             }
-                        },
-                    )
+                        }
+                    }
+                }
+
+                if (favorites.isNotEmpty()) {
+                    item(key = "fav-list-header") {
+                        SectionHeader(
+                            text = selectedGroup ?: "Saved Stations",
+                            trailing = "${filteredFavorites.size}",
+                        )
+                    }
+
+                    if (filteredFavorites.isEmpty() && searchQuery.isNotBlank()) {
+                        item(key = "fav-no-match") {
+                            MessagePanel(
+                                "No matches",
+                                "No favorites match \"${searchQuery.trim()}\".",
+                            )
+                        }
+                    } else if (filteredFavorites.isEmpty() && selectedGroup != null) {
+                        item(key = "fav-empty-col") {
+                            MessagePanel(
+                                "No stations in $selectedGroup",
+                                "Open a station's menu (⋮) to assign it to this collection.",
+                            )
+                        }
+                    } else {
+                        itemsIndexed(filteredFavorites, key = { _, s -> "fav-" + s.station.id }) { _, saved ->
+                            StationRow(
+                                station = saved.station,
+                                isFavorite = true,
+                                isCurrent = saved.station.id == currentStationId,
+                                isPlaying = isPlaying,
+                                failedLastAttempt = saved.failedLastAttempt || saved.station.id in failedIds,
+                                onClick = { vm.play(saved.station) },
+                                onToggleFavorite = { vm.toggleFavorite(saved.station) },
+                                trailing = {
+                                    IconButton(
+                                        onClick = { actionSheetStation = saved },
+                                        modifier = Modifier.size(38.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.MoreVert,
+                                            contentDescription = "Options for ${saved.station.name}",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                if (recents.isNotEmpty() && searchQuery.isBlank() && selectedGroup == null) {
+                    item(key = "recents-header") { SectionHeader("Recently Played") }
+                    itemsIndexed(recents, key = { _, s -> "rec-" + s.station.id }) { _, saved ->
+                        StationRow(
+                            station = saved.station,
+                            isFavorite = saved.isFavorite,
+                            isCurrent = saved.station.id == currentStationId,
+                            isPlaying = isPlaying,
+                            failedLastAttempt = saved.failedLastAttempt || saved.station.id in failedIds,
+                            onClick = { vm.play(saved.station) },
+                            onToggleFavorite = { vm.toggleFavorite(saved.station) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
+    }
 
-        if (recents.isNotEmpty()) {
-            item { SectionHeader("Recently played") }
-            itemsIndexed(recents, key = { _, s -> "rec-" + s.station.id }) { _, saved ->
-                StationRow(
-                    station = saved.station,
-                    isFavorite = saved.isFavorite,
-                    isCurrent = saved.station.id == currentStationId,
-                    failedLastAttempt = saved.failedLastAttempt || saved.station.id in failedIds,
-                    onClick = { vm.play(saved.station) },
-                    onToggleFavorite = { vm.toggleFavorite(saved.station) },
-                    modifier = Modifier.fillMaxWidth(),
+    // Per-station clean bottom sheet (Collections, Car Preset, Custom Logo)
+    actionSheetStation?.let { saved ->
+        val isPinned = saved.pinnedOrder != null
+        ModalBottomSheet(onDismissRequest = { actionSheetStation = null }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StationArt(saved.station, 48.dp, cornerRadius = 11.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            saved.station.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val collectionsLabel = if (saved.collections.isEmpty()) {
+                            "Not in any collection"
+                        } else {
+                            saved.collections.joinToString(" · ")
+                        }
+                        Text(
+                            collectionsLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                SheetActionRow(
+                    icon = Icons.Outlined.Folder,
+                    label = "Manage collections",
+                    subtitle = if (saved.collections.isEmpty()) "Add to Commute, Late Night…" else saved.collections.joinToString(", "),
+                    onClick = {
+                        actionSheetStation = null
+                        editingStationGroup = saved
+                    },
+                )
+                SheetActionRow(
+                    icon = Icons.Filled.DirectionsCar,
+                    label = if (isPinned) "Remove from car presets" else "Pin to Android Auto presets",
+                    subtitle = "${pinned.size} of ${PresetOrdering.MAX_PINS} slots used",
+                    onClick = {
+                        vm.togglePin(saved.station, isPinned)
+                        actionSheetStation = null
+                    },
+                )
+                SheetActionRow(
+                    icon = Icons.Filled.Image,
+                    label = if (saved.station.customLogoUrl != null) "Change custom logo" else "Set custom station logo",
+                    subtitle = "Choose a device image or image URL",
+                    onClick = {
+                        actionSheetStation = null
+                        editingStationLogo = saved.station
+                    },
                 )
             }
+        }
+    }
+
+    // Dedicated Android Auto Car Presets sheet
+    if (showCarPresetsSheet) {
+        ModalBottomSheet(onDismissRequest = { showCarPresetsSheet = false }) {
+            CarPresetsManagerSheet(
+                pinned = pinned,
+                unpinnedFavorites = favorites.filter { it.pinnedOrder == null },
+                onMove = vm::movePin,
+                onTogglePin = vm::togglePin,
+            )
         }
     }
 
@@ -353,6 +448,31 @@ fun FavoritesScreen(
         )
     }
 
+    confirmingDeleteGroup?.let { groupName ->
+        AlertDialog(
+            onDismissRequest = { confirmingDeleteGroup = null },
+            title = { Text("Delete \"$groupName\"?") },
+            text = {
+                Text(
+                    "Stations in this collection will stay in your Favorites.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                FilledTonalButton(
+                    onClick = {
+                        vm.deleteGroup(groupName)
+                        confirmingDeleteGroup = null
+                    },
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDeleteGroup = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (showNewGroupDialog) {
         NewGroupDialog(
             onCreate = {
@@ -373,46 +493,221 @@ fun FavoritesScreen(
 }
 
 @Composable
-private fun GroupTagButton(collections: List<String>, onClick: () -> Unit) {
+private fun QuickPlayTile(
+    station: Station,
+    isCurrent: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(12.dp)
-    val hasCollections = collections.isNotEmpty()
-    val label = when (collections.size) {
-        0 -> null
-        1 -> collections.first()
-        else -> "${collections.first()} +${collections.size - 1}"
-    }
+    val shape = RoundedCornerShape(14.dp)
     Row(
-        modifier = Modifier
-            .padding(end = 6.dp)
-            .then(
-                if (hasCollections) {
-                    Modifier.neuInset(shape = shape, depth = 2.dp, accentBorder = accent.copy(alpha = 0.6f))
-                } else {
-                    Modifier.neuRaised(shape = shape, elevation = 2.5.dp)
-                },
+        modifier = modifier
+            .height(58.dp)
+            .neuRaised(
+                shape = shape,
+                elevation = 4.dp,
+                accentGlow = if (isCurrent) accent else null,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 7.dp),
+            .padding(end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StationArt(station, 58.dp, cornerRadius = 14.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = station.name,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isCurrent) accent else MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun CollectionChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    isDestructive: Boolean = false,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val err = MaterialTheme.colorScheme.error
+    val isDark = LocalNeumorphicStyle.current.isDark
+    val shape = RoundedCornerShape(50)
+    val bg = when {
+        isDestructive -> err.copy(alpha = 0.14f)
+        selected -> accent
+        isDark -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val fg = when {
+        isDestructive -> err
+        selected -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val borderColor = if (selected || isDestructive) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SheetActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Outlined.Folder,
-            contentDescription = if (hasCollections) "Collections: ${collections.joinToString()}" else "Add to collections",
-            tint = if (hasCollections) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp),
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
         )
-        if (label != null) {
-            Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
             Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = accent,
-                fontWeight = FontWeight.SemiBold,
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 104.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun CarPresetsManagerSheet(
+    pinned: List<SavedStation>,
+    unpinnedFavorites: List<SavedStation>,
+    onMove: (Int, Int) -> Unit,
+    onTogglePin: (Station, Boolean) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Android Auto Presets", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "${pinned.size} / ${PresetOrdering.MAX_PINS}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Ordered presets appear as station-logo tiles on your car dashboard.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        LazyColumn(Modifier.heightIn(max = 420.dp)) {
+            if (pinned.isEmpty()) {
+                item {
+                    Text(
+                        "No presets pinned yet. Tap the car icon next to any favorite below.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+            } else {
+                itemsIndexed(pinned, key = { _, s -> "sheet-pin-${s.station.id}" }) { index, saved ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StationArt(saved.station, 42.dp, cornerRadius = 10.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            saved.station.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { onMove(index, index - 1) }, enabled = index > 0, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Filled.ArrowUpward, "Move ${saved.station.name} up", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onMove(index, index + 1) }, enabled = index < pinned.lastIndex, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Filled.ArrowDownward, "Move ${saved.station.name} down", modifier = Modifier.size(18.dp))
+                        }
+                        PinButton(pinned = true, name = saved.station.name, onToggle = { onTogglePin(saved.station, true) })
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                }
+            }
+
+            if (unpinnedFavorites.isNotEmpty() && pinned.size < PresetOrdering.MAX_PINS) {
+                item {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        "Add from Favorites",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+                items(unpinnedFavorites, key = { "sheet-add-${it.station.id}" }) { saved ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onTogglePin(saved.station, false) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StationArt(saved.station, 38.dp, cornerRadius = 9.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            saved.station.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PinButton(pinned = false, name = saved.station.name, onToggle = { onTogglePin(saved.station, false) })
+                    }
+                }
+            }
         }
     }
 }

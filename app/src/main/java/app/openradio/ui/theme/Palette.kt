@@ -5,8 +5,8 @@ import kotlin.math.pow
 enum class ThemeMode(val label: String) { System("System"), Dark("Dark"), Light("Light") }
 
 enum class DarkStyle(val label: String, val subtitle: String) {
-    Obsidian("Soft Dark", "Tactile neumorphic charcoal surfaces"),
-    TrueBlack("High-Contrast Flat", "Pure black flat surfaces with crisp borders"),
+    Obsidian("Soft Dark", "Deep obsidian surfaces with subtle tactile highlights"),
+    TrueBlack("High-Contrast Flat", "Pure black OLED surfaces with crisp borders"),
 }
 
 /** Preset accents. Each has a variant tuned for dark and for light (Paper White) surfaces. */
@@ -41,16 +41,16 @@ data class SurfaceTokens(
 )
 
 object Surfaces {
-    /** Soft neumorphic dark charcoal-slate palette (reference dark aesthetic). */
+    /** Deep obsidian hi-fi dark palette with generous luminance separation. */
     val Obsidian = SurfaceTokens(
-        background = 0xFF17181D,
-        surface = 0xFF1C1E24,
-        container = 0xFF21242B,
-        containerHigh = 0xFF272A33,
-        onSurface = 0xFFF4F6FA,
-        onSurfaceVariant = 0xFFC0C5D2,
-        outline = 0xFF8C92A3,
-        outlineVariant = 0xFF323642,
+        background = 0xFF0F1116,
+        surface = 0xFF151820,
+        container = 0xFF1B1F2A,
+        containerHigh = 0xFF232836,
+        onSurface = 0xFFF5F7FB,
+        onSurfaceVariant = 0xFFB8BFCE,
+        outline = 0xFF8890A4,
+        outlineVariant = 0xFF2A2F3D,
     )
 
     /** Optional high-contrast flat dark mode (pure black, flat cards with crisp outlines). */
@@ -65,16 +65,16 @@ object Surfaces {
         outlineVariant = 0xFF3A3F4B,
     )
 
-    /** Clean, cool Paper White neumorphic palette (replaces yellowish parchment). */
+    /** Clean, cool Paper White light palette. */
     val PaperWhite = SurfaceTokens(
-        background = 0xFFF2F5F9,
-        surface = 0xFFF7F9FC,
-        container = 0xFFECF0F6,
-        containerHigh = 0xFFE3E9F2,
-        onSurface = 0xFF141923,
+        background = 0xFFF4F6FA,
+        surface = 0xFFFFFFFF,
+        container = 0xFFEEF2F7,
+        containerHigh = 0xFFE4EAF3,
+        onSurface = 0xFF121722,
         onSurfaceVariant = 0xFF434C5E,
         outline = 0xFF647084,
-        outlineVariant = 0xFFD2DCE9,
+        outlineVariant = 0xFFD5DFEC,
     )
 
     /** Alias kept for compatibility with existing callers/tests. */

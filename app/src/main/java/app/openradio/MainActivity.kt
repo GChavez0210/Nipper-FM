@@ -165,6 +165,10 @@ class MainActivity : ComponentActivity() {
                 vm.requestOpenSleepTimer()
                 setIntent(Intent(this, MainActivity::class.java))
             }
+            ACTION_OPEN_SLEEP_SOUNDS -> {
+                vm.requestOpenSleepSounds()
+                setIntent(Intent(this, MainActivity::class.java))
+            }
             ACTION_PLAY_STATION -> {
                 val uri = intent.data
                 if (uri?.scheme == "nipperfm" && uri.authority == "station") {
@@ -182,6 +186,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_OPEN_SLEEP_TIMER = "app.openradio.action.OPEN_SLEEP_TIMER"
+        /** Sleep-sound notification tap: opens the Sleep sounds screen. */
+        const val ACTION_OPEN_SLEEP_SOUNDS = "app.openradio.action.OPEN_SLEEP_SOUNDS"
         const val ACTION_PLAY_STATION = "app.openradio.action.PLAY_STATION"
         const val ACTION_LAST_STATION = "app.openradio.action.LAST_STATION"
         /** Plays the most recent station immediately (Assistant, dynamic shortcut). */

@@ -1,16 +1,21 @@
 package app.openradio.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.material3.VerticalDivider
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,19 +26,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Podcasts
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,32 +52,43 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.openradio.domain.PlaybackStatus
-import app.openradio.ui.components.PlayPauseButton
+import app.openradio.playback.CastPlatform
 import app.openradio.ui.components.TrackCover
 import app.openradio.ui.explore.ExploreScreen
 import app.openradio.ui.favorites.FavoritesScreen
 import app.openradio.ui.nowplaying.NowPlayingScreen
+import app.openradio.ui.nowplaying.SleepTimerScreen
 import app.openradio.ui.podcasts.PodcastArtwork
 import app.openradio.ui.podcasts.PodcastsScreen
 import app.openradio.ui.settings.AboutScreen
 import app.openradio.ui.settings.SettingsScreen
-import app.openradio.ui.nowplaying.SleepTimerScreen
-import androidx.compose.material3.Surface
-import app.openradio.ui.theme.neuInset
-import app.openradio.ui.theme.neuRaised
+import app.openradio.ui.sleep.SleepCreditsScreen
+import app.openradio.ui.sleep.SleepSoundsScreen
+import app.openradio.ui.theme.glassSurface
+import app.openradio.ui.theme.rememberArtworkAmbientColor
+import app.openradio.ui.theme.tabular
 import kotlinx.coroutines.delay
 
 private object Routes {
@@ -75,11 +97,27 @@ private object Routes {
     const val SETTINGS = "settings"
     const val ABOUT = "about"
     const val SLEEP_TIMER = "sleep_timer"
+    const val SLEEP_SOUNDS = "sleep_sounds"
+    const val SLEEP_CREDITS = "sleep_credits"
 }
 
 @Composable
 fun AppRoot(vm: AppViewModel) {
     val nav = rememberNavController()
+    var homeTab by rememberSaveable { mutableIntStateOf(0) }
+    val snackbar = remember { SnackbarHostState() }
+    val message by vm.message.collectAsState()
+    LaunchedEffect(message) {
+        val m = message ?: return@LaunchedEffect
+        try {
+            snackbar.showSnackbar(m)
+        } finally {
+            vm.messageShown()
+        }
+    }
+    val backStackEntry by nav.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+
     val pendingLastStation by vm.pendingOpenLastStation.collectAsState()
     LaunchedEffect(pendingLastStation) {
         if (pendingLastStation) {
@@ -97,49 +135,107 @@ fun AppRoot(vm: AppViewModel) {
             vm.sleepTimerOpened()
         }
     }
+    val openSleepSounds by vm.pendingOpenSleepSounds.collectAsState()
+    LaunchedEffect(openSleepSounds) {
+        if (openSleepSounds) {
+            homeTab = 3
+            nav.popBackStack(Routes.HOME, inclusive = false)
+            vm.sleepSoundsOpened()
+        }
+    }
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        NavHost(
-            navController = nav, startDestination = Routes.HOME,
-            modifier = Modifier.systemBarsPadding(),
-            enterTransition = { androidx.compose.animation.fadeIn() },
-            exitTransition = { androidx.compose.animation.fadeOut() },
-        ) {
-            composable(Routes.HOME) {
-                HomeScreen(vm, onOpenNowPlaying = { nav.navigate(Routes.NOW_PLAYING) }, onOpenSettings = { nav.navigate(Routes.SETTINGS) })
+        Box(Modifier.fillMaxSize().systemBarsPadding()) {
+            NavHost(
+                navController = nav,
+                startDestination = Routes.HOME,
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = { fadeIn(tween(180)) },
+                exitTransition = { fadeOut(tween(150)) },
+            ) {
+                composable(Routes.HOME) {
+                    HomeScreen(
+                        vm = vm,
+                        tab = homeTab,
+                        snackbar = snackbar,
+                        onSelectTab = { homeTab = it },
+                        onOpenNowPlaying = { nav.navigate(Routes.NOW_PLAYING) { launchSingleTop = true } },
+                        onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                        onOpenSleepSounds = { homeTab = 3 },
+                    )
+                }
+                composable(
+                    Routes.NOW_PLAYING,
+                    enterTransition = { slideInVertically(tween(260)) { it } },
+                    exitTransition = { fadeOut(tween(150)) },
+                    popExitTransition = { slideOutVertically(tween(220)) { it } },
+                ) {
+                    NowPlayingScreen(
+                        vm = vm,
+                        onClose = { nav.popBackStack() },
+                        onOpenSleepSounds = {
+                            homeTab = 3
+                            nav.popBackStack(Routes.HOME, inclusive = false)
+                        },
+                    )
+                }
+                composable(Routes.SETTINGS) {
+                    SettingsScreen(
+                        vm = vm,
+                        onBack = { nav.popBackStack() },
+                        onOpenAbout = { nav.navigate(Routes.ABOUT) { launchSingleTop = true } },
+                    )
+                }
+                composable(Routes.ABOUT) {
+                    AboutScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenSleepCredits = { nav.navigate(Routes.SLEEP_CREDITS) { launchSingleTop = true } },
+                    )
+                }
+                composable(Routes.SLEEP_TIMER) {
+                    SleepTimerScreen(
+                        vm = vm,
+                        onBack = { nav.popBackStack() },
+                        onOpenSleepSounds = {
+                            homeTab = 3
+                            nav.popBackStack(Routes.HOME, inclusive = false)
+                        },
+                    )
+                }
+                composable(Routes.SLEEP_SOUNDS) {
+                    SleepSoundsScreen(
+                        vm = vm,
+                        onBack = { nav.popBackStack() },
+                        onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                    )
+                }
+                composable(Routes.SLEEP_CREDITS) {
+                    SleepCreditsScreen(onBack = { nav.popBackStack() })
+                }
             }
-            composable(
-                Routes.NOW_PLAYING,
-                enterTransition = { slideInVertically { it } },
-                exitTransition = { androidx.compose.animation.fadeOut() },
-                popExitTransition = { slideOutVertically { it } },
-            ) { NowPlayingScreen(vm, onClose = { nav.popBackStack() }) }
-            composable(Routes.SETTINGS) {
-                SettingsScreen(
-                    vm,
-                    onBack = { nav.popBackStack() },
-                    onOpenAbout = { nav.navigate(Routes.ABOUT) { launchSingleTop = true } },
+            if (currentRoute != null && currentRoute != Routes.HOME) {
+                SnackbarHost(
+                    hostState = snackbar,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
-            composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }
-            composable(Routes.SLEEP_TIMER) { SleepTimerScreen(vm, onBack = { nav.popBackStack() }) }
         }
     }
 }
 
 @Composable
-private fun HomeScreen(vm: AppViewModel, onOpenNowPlaying: () -> Unit, onOpenSettings: () -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+private fun HomeScreen(
+    vm: AppViewModel,
+    tab: Int,
+    snackbar: SnackbarHostState,
+    onSelectTab: (Int) -> Unit,
+    onOpenNowPlaying: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenSleepSounds: () -> Unit,
+) {
     val ui by vm.playback.state.collectAsState()
-    val message by vm.message.collectAsState()
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(message) {
-        val m = message ?: return@LaunchedEffect
-        try {
-            snackbar.showSnackbar(m)
-        } finally {
-            vm.messageShown()
-        }
-    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val twoPane = maxWidth >= 600.dp
@@ -148,58 +244,63 @@ private fun HomeScreen(vm: AppViewModel, onOpenNowPlaying: () -> Unit, onOpenSet
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    if (!twoPane && ui.hasActiveMedia) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    if (!twoPane && ui.hasActiveMedia && tab != 3) {
                         MiniPlayer(vm, onOpenNowPlaying)
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .neuRaised(shape = RoundedCornerShape(26.dp), elevation = 6.dp)
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        NeuNavTab(
-                            selected = tab == 0,
-                            label = "Explore",
-                            icon = if (tab == 0) Icons.Filled.Explore else Icons.Outlined.Explore,
-                            onClick = { tab = 0 },
-                            modifier = Modifier.weight(1f),
-                        )
-                        NeuNavTab(
-                            selected = tab == 1,
-                            label = "Favorites",
-                            icon = if (tab == 1) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            onClick = { tab = 1 },
-                            modifier = Modifier.weight(1f),
-                        )
-                        NeuNavTab(
-                            selected = tab == 2,
-                            label = "Podcasts",
-                            icon = if (tab == 2) Icons.Filled.Podcasts else Icons.Outlined.Podcasts,
-                            onClick = { tab = 2 },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    FloatingDockBar(
+                        selectedTab = tab,
+                        onSelectTab = onSelectTab,
+                    )
                 }
             },
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding)) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when (tab) {
-                        0 -> ExploreScreen(vm, ui.station?.id, onOpenSettings, onOpenNowPlaying = openPlayer)
-                        1 -> FavoritesScreen(vm, ui.station?.id, onOpenNowPlaying = openPlayer)
-                        else -> PodcastsScreen(vm, onOpenSettings, openPlayer)
+                        0 -> ExploreScreen(
+                            vm = vm,
+                            currentStationId = ui.station?.id,
+                            isPlaying = ui.isPlaying,
+                            onOpenSettings = onOpenSettings,
+                            onOpenNowPlaying = openPlayer,
+                            onOpenSleepSounds = onOpenSleepSounds,
+                        )
+                        1 -> FavoritesScreen(
+                            vm = vm,
+                            currentStationId = ui.station?.id,
+                            isPlaying = ui.isPlaying,
+                            onOpenSettings = onOpenSettings,
+                            onOpenNowPlaying = openPlayer,
+                        )
+                        2 -> PodcastsScreen(
+                            vm = vm,
+                            onOpenSettings = onOpenSettings,
+                            onOpenNowPlaying = openPlayer,
+                        )
+                        else -> SleepSoundsScreen(
+                            vm = vm,
+                            onBack = null,
+                            onOpenSettings = onOpenSettings,
+                        )
                     }
                 }
                 if (twoPane) {
-                    VerticalDivider()
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     Box(Modifier.weight(0.9f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         if (!ui.hasActiveMedia) {
-                            Text("Choose a station or podcast to start listening")
+                            Text(
+                                "Choose a station or podcast to start listening",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         } else {
-                            NowPlayingScreen(vm, onClose = null)
+                            NowPlayingScreen(vm, onClose = null, onOpenSleepSounds = onOpenSleepSounds)
                         }
                     }
                 }
@@ -209,7 +310,51 @@ private fun HomeScreen(vm: AppViewModel, onOpenNowPlaying: () -> Unit, onOpenSet
 }
 
 @Composable
-private fun NeuNavTab(
+private fun FloatingDockBar(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassSurface(shape = RoundedCornerShape(28.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DockTabItem(
+            selected = selectedTab == 0,
+            label = "Explore",
+            icon = if (selectedTab == 0) Icons.Filled.Explore else Icons.Outlined.Explore,
+            onClick = { onSelectTab(0) },
+            modifier = Modifier.weight(1f),
+        )
+        DockTabItem(
+            selected = selectedTab == 1,
+            label = "Favorites",
+            icon = if (selectedTab == 1) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            onClick = { onSelectTab(1) },
+            modifier = Modifier.weight(1f),
+        )
+        DockTabItem(
+            selected = selectedTab == 2,
+            label = "Podcasts",
+            icon = if (selectedTab == 2) Icons.Filled.Podcasts else Icons.Outlined.Podcasts,
+            onClick = { onSelectTab(2) },
+            modifier = Modifier.weight(1f),
+        )
+        DockTabItem(
+            selected = selectedTab == 3,
+            label = "Sleep",
+            icon = if (selectedTab == 3) Icons.Filled.Bedtime else Icons.Outlined.Bedtime,
+            onClick = { onSelectTab(3) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun DockTabItem(
     selected: Boolean,
     label: String,
     icon: ImageVector,
@@ -217,28 +362,31 @@ private fun NeuNavTab(
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(18.dp)
-    val fg = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
+    val pillShape = RoundedCornerShape(22.dp)
+    val fg by animateColorAsState(
+        targetValue = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(180),
+        label = "dock-fg",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(180),
+        label = "dock-bg",
+    )
+    Column(
         modifier = modifier
-            .then(
-                if (selected) {
-                    Modifier.neuInset(shape = shape, depth = 4.dp, accentBorder = accent)
-                } else {
-                    Modifier.neuRaised(shape = shape, elevation = 3.dp)
-                },
-            )
+            .clip(pillShape)
+            .background(bg)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(vertical = 7.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(19.dp))
-        Spacer(Modifier.width(6.dp))
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(21.dp))
         Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = fg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -252,75 +400,159 @@ private fun MiniPlayer(vm: AppViewModel, onClick: () -> Unit) {
     val station = ui.station
     val podcast = ui.podcastEpisode
     if (station == null && podcast == null) return
+
+    val haptics = LocalHapticFeedback.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(ui.sleepEndsAtMs) {
-        while (ui.sleepEndsAtMs > 0) { now = System.currentTimeMillis(); delay(1_000) }
+        while (ui.sleepEndsAtMs > 0) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
     }
     val sleepText = if (ui.sleepAtEndOfTrack) {
-        "Sleep after track"
+        "Track"
     } else if (ui.sleepEndsAtMs > 0) {
         val total = ((ui.sleepEndsAtMs - now).coerceAtLeast(0) / 1000).toInt()
-        "Sleep %d:%02d".format(total / 60, total % 60)
+        "%d:%02d".format(total / 60, total % 60)
     } else {
         null
     }
     val statusText = if (ui.wifiOnlyBlocked) "Wi-Fi only" else when (ui.status) {
         PlaybackStatus.Live -> if (podcast != null) "Playing" else "Live"
-        PlaybackStatus.Buffering -> "Buffering"
-        PlaybackStatus.Reconnecting -> "Reconnecting"
+        PlaybackStatus.Buffering -> "Buffering…"
+        PlaybackStatus.Reconnecting -> "Reconnecting…"
         PlaybackStatus.Paused -> "Paused"
         PlaybackStatus.Unavailable -> "Unavailable"
         PlaybackStatus.None -> ""
     }
+
     val accent = MaterialTheme.colorScheme.primary
-    Row(
+    val artworkUrl = podcast?.artworkUrl ?: ui.trackArtworkUrl?.takeIf { ui.trackTitle != null } ?: station?.effectiveLogoUrl
+    val artworkBytes = if (podcast == null && ui.trackTitle != null) ui.trackArtwork?.bytes else null
+    val rawAmbient = rememberArtworkAmbientColor(artworkUrl, artworkBytes, fallback = accent)
+    val ambientTint by animateColorAsState(rawAmbient, tween(450), label = "mini-ambient")
+
+    val isPlaying = ui.status == PlaybackStatus.Live ||
+        ui.status == PlaybackStatus.Buffering ||
+        ui.status == PlaybackStatus.Reconnecting
+
+    val shape = RoundedCornerShape(20.dp)
+    val latestOnClick by rememberUpdatedState(onClick)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .neuRaised(
-                shape = RoundedCornerShape(22.dp),
-                elevation = 2.dp,
-            )
+            .glassSurface(shape = shape, tint = ambientTint)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .pointerInput(Unit) {
+                var dragY = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dragY = 0f },
+                    onVerticalDrag = { _, dragAmount -> dragY += dragAmount },
+                    onDragEnd = {
+                        if (dragY < -36.dp.toPx()) latestOnClick()
+                    },
+                )
+            },
     ) {
-        if (podcast != null) {
-            PodcastArtwork(podcast.artworkUrl, 46.dp)
-        } else if (station != null) {
-            TrackCover(station, ui.trackArtworkUrl, Modifier.size(46.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            val primaryTitle = podcast?.title ?: station?.name.orEmpty()
-            Text(primaryTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = if (podcast != null) {
-                listOfNotNull(podcast.showTitle, statusText.takeIf { it.isNotEmpty() }).joinToString(" • ")
-            } else if (ui.trackTitle != null && ui.status == PlaybackStatus.Live) {
-                ui.trackTitle.orEmpty()
-            } else {
-                listOfNotNull(station?.state ?: station?.country, statusText.takeIf { it.isNotEmpty() }).joinToString(" • ")
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (podcast != null) {
+                PodcastArtwork(podcast.artworkUrl, 44.dp)
+            } else if (station != null) {
+                TrackCover(
+                    station = station,
+                    artworkUrl = ui.trackArtworkUrl.takeIf { ui.trackTitle != null },
+                    modifier = Modifier.size(44.dp),
+                    artworkBytes = ui.trackArtwork?.bytes.takeIf { ui.trackTitle != null },
+                    cornerRadius = 10.dp,
+                )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                val primaryTitle = podcast?.title ?: station?.name.orEmpty()
                 Text(
-                    sub,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    primaryTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
-                if (sleepText != null) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Outlined.Bedtime, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text(sleepText, style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
+                val sub = if (podcast != null) {
+                    listOfNotNull(podcast.showTitle, statusText.takeIf { it.isNotEmpty() }).joinToString(" · ")
+                } else if (ui.trackTitle != null && ui.status == PlaybackStatus.Live) {
+                    ui.trackTitle.orEmpty()
+                } else {
+                    listOfNotNull(station?.state ?: station?.country, statusText.takeIf { it.isNotEmpty() }).joinToString(" · ")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (sleepText != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Outlined.Bedtime,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            sleepText,
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                            color = accent,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
+            CastPlatform.CastRouteButton(
+                modifier = Modifier.size(38.dp),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+            IconButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    vm.playback.togglePlayPause()
+                },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
         }
-        PlayPauseButton(
-            isPlaying = ui.status == PlaybackStatus.Live || ui.status == PlaybackStatus.Buffering || ui.status == PlaybackStatus.Reconnecting,
-            size = 46.dp,
-            onClick = vm.playback::togglePlayPause,
+        // Thin 2dp live/status hairline along the bottom edge of the mini player.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(
+                    if (isPlaying) {
+                        Brush.horizontalGradient(listOf(accent, ambientTint.copy(alpha = 0.7f), accent.copy(alpha = 0.25f)))
+                    } else {
+                        Brush.horizontalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.15f),
+                            ),
+                        )
+                    },
+                ),
         )
     }
 }

@@ -22,6 +22,7 @@ import app.openradio.data.remote.RssFeedClient
 import app.openradio.data.remote.TrackArtworkClient
 import app.openradio.playback.CastPlatform
 import app.openradio.playback.PlaybackConnection
+import app.openradio.playback.SleepSoundConnection
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -61,6 +62,7 @@ class AppContainer(app: Application) {
     )
     val preferences = PreferencesRepository(app)
     val playback = PlaybackConnection(app)
+    val sleepSounds = SleepSoundConnection(app)
     val countryLocator = CountryLocator(app)
     val errorLog = PlaybackErrorLog(app)
     val usage = UsageRepository(app)

@@ -362,4 +362,29 @@ class NowPlayingMetadataTest {
         assertEquals(120, formatted.length)
         assertTrue(formatted.endsWith("…"))
     }
+
+    // ---- isHttpImageUrl ---------------------------------------------------------------------
+
+    @Test
+    fun isHttpImageUrlAcceptsExtensionsAndKnownArtworkPaths() {
+        assertTrue(isHttpImageUrl("https://cdn.example/artwork/12345"))
+        assertTrue(isHttpImageUrl("https://cdn.example/covers/abc?size=600"))
+        assertTrue(isHttpImageUrl("http://img.example/photo.JPG"))
+        assertTrue(isHttpImageUrl("https://img.example/cover.webp?v=2"))
+        assertTrue(isHttpImageUrl("https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg"))
+        assertTrue(isHttpImageUrl("https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb"))
+        assertTrue(isHttpImageUrl("  https://cdn.example/artwork/trimmed  "))
+    }
+
+    @Test
+    fun isHttpImageUrlRejectsNonHttpBlankAndUnknownPaths() {
+        assertFalse(isHttpImageUrl(null))
+        assertFalse(isHttpImageUrl(""))
+        assertFalse(isHttpImageUrl("   "))
+        assertFalse(isHttpImageUrl("ftp://cdn.example/cover.jpg"))
+        assertFalse(isHttpImageUrl("javascript:alert(1)"))
+        assertFalse(isHttpImageUrl("file:///sdcard/cover.jpg"))
+        assertFalse(isHttpImageUrl("https://example.com/logo"))
+        assertFalse(isHttpImageUrl("https://example.com/stream.mp3"))
+    }
 }
