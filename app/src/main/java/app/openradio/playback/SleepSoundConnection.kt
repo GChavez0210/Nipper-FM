@@ -16,6 +16,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import app.openradio.domain.SleepSound
 import app.openradio.domain.SleepSoundCatalog
+import app.openradio.ui.sleep.SleepSoundArtwork
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,10 +84,15 @@ class SleepSoundConnection(private val context: Context) {
     fun play(sound: SleepSound) {
         val resId = SleepSoundCatalog.rawResId(sound.res)
         if (resId == 0) return
-        play(sound.id, sound.title, resId)
+        play(sound.id, sound.title, resId, SleepSoundArtwork.jpegFor(sound.id))
     }
 
-    fun play(soundId: String, title: String, @RawRes resId: Int) = withController { c ->
+    fun play(
+        soundId: String,
+        title: String,
+        @RawRes resId: Int,
+        artwork: ByteArray? = null,
+    ) = withController { c ->
         val uri = "android.resource://${context.packageName}/$resId".toUri()
         val item = MediaItem.Builder()
             .setMediaId(soundId)
@@ -95,6 +101,8 @@ class SleepSoundConnection(private val context: Context) {
                 MediaMetadata.Builder()
                     .setTitle(title)
                     .setArtist("Nipper FM Sleep")
+                    // Each sound carries its own cover, so media controls never show a station's.
+                    .setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                     .build(),
             )
             .build()
