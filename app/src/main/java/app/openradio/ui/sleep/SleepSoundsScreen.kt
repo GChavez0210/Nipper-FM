@@ -400,7 +400,7 @@ private fun SleepSoundTile(
     }
 }
 
-private fun sleepMoodColors(id: String, dark: Boolean): Pair<Color, Color> =
+internal fun sleepMoodColors(id: String, dark: Boolean): Pair<Color, Color> =
     if (dark) {
         when (id) {
             "rain" -> Color(0xFF28365A) to Color(0xFF182038)
@@ -431,7 +431,7 @@ private fun sleepMoodColors(id: String, dark: Boolean): Pair<Color, Color> =
         }
     }
 
-private fun sleepIconTint(id: String, dark: Boolean): Color =
+internal fun sleepIconTint(id: String, dark: Boolean): Color =
     if (dark) {
         when (id) {
             "rain", "rain-roof" -> Color(0xFF8FB8FF)
@@ -460,7 +460,7 @@ private fun sleepIconTint(id: String, dark: Boolean): Color =
         }
     }
 
-private fun iconForSound(id: String): ImageVector = when (id) {
+internal fun iconForSound(id: String): ImageVector = when (id) {
     "rain" -> Icons.Filled.WaterDrop
     "rain-roof" -> Icons.Filled.Roofing
     "thunderstorm" -> Icons.Filled.Thunderstorm
