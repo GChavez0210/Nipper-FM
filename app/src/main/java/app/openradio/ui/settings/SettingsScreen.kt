@@ -1,12 +1,16 @@
 package app.openradio.ui.settings
 
+import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,34 +27,41 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -61,15 +72,15 @@ import app.openradio.domain.BackupPayload
 import app.openradio.domain.BackupPreviewSummary
 import app.openradio.domain.BufferProfile
 import app.openradio.domain.CarPlaylists
-import app.openradio.domain.WheelStart
 import app.openradio.domain.DataUsageEstimator
 import app.openradio.domain.DataUsageMath
 import app.openradio.domain.MonthlyUsage
-import androidx.compose.foundation.layout.PaddingValues
 import app.openradio.domain.Station
+import app.openradio.domain.WheelStart
 import app.openradio.ui.AppViewModel
 import app.openradio.ui.components.NeuDropdownSelector
 import app.openradio.ui.components.NeuMenuOption
+import app.openradio.ui.components.NipperSubTopBar
 import app.openradio.ui.components.PlayPauseButton
 import app.openradio.ui.components.StationArt
 import app.openradio.ui.components.WaveformArt
@@ -79,18 +90,31 @@ import app.openradio.ui.theme.DarkStyle
 import app.openradio.ui.theme.ThemeMode
 import app.openradio.ui.theme.neuInset
 import app.openradio.ui.theme.neuRaised
+import app.openradio.ui.theme.tabular
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class SettingsSection(val title: String) {
+    Appearance("Appearance"),
+    Playback("Playback & Audio"),
+    AndroidAuto("Android Auto"),
+    Routines("Scheduled Listening"),
+    BackupDiagnostics("Backup & Diagnostics"),
+}
+
 @Composable
 fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit) {
     val prefs by vm.appearance.collectAsState()
-    val accent = MaterialTheme.colorScheme.primary
+    val playbackPrefs by vm.playbackPrefs.collectAsState()
+    val carPrefs by vm.carPrefs.collectAsState()
+    var activeSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pendingRestore by remember { mutableStateOf<Pair<BackupPayload, BackupPreviewSummary>?>(null) }
+    var errorLogCount by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(activeSection) { errorLogCount = vm.errorLogCount() }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -109,9 +133,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
             }
         }
     }
-
-    var errorLogCount by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(Unit) { errorLogCount = vm.errorLogCount() }
 
     val errorLogLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain"),
@@ -155,264 +176,106 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(44.dp)
-                    .neuRaised(shape = RoundedCornerShape(14.dp), elevation = 4.dp),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-            }
-            Spacer(Modifier.width(14.dp))
-            Text("Settings", style = MaterialTheme.typography.headlineMedium)
-        }
+    if (activeSection != null) {
+        BackHandler { activeSection = null }
+    }
 
-        PlaybackAudioSettings(vm)
-        AndroidAutoSettings(vm)
-        Section("Scheduled listening")
-        ListeningRoutinesSettings(
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .neuRaised(shape = RoundedCornerShape(24.dp), elevation = 5.dp)
-                .padding(18.dp),
+    Column(Modifier.fillMaxSize()) {
+        NipperSubTopBar(
+            title = activeSection?.title ?: "Settings",
+            onBack = {
+                if (activeSection != null) activeSection = null else onBack()
+            },
         )
 
-        Section("Theme")
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .neuInset(shape = RoundedCornerShape(22.dp), depth = 4.dp)
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ThemeMode.entries.forEach { mode ->
-                val selected = prefs.themeMode == mode
-                val shape = RoundedCornerShape(16.dp)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .then(
-                            if (selected) {
-                                Modifier.neuRaised(shape = shape, elevation = 4.dp, accentGlow = accent)
-                            } else {
-                                Modifier
-                            },
+        key(activeSection) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                when (activeSection) {
+                    null -> {
+                        val wheelLabel = when (val w = carPrefs.wheelStart) {
+                            WheelStart.LastStation -> "Last station"
+                            WheelStart.Presets -> "Presets"
+                            WheelStart.AllFavorites -> "All favorites"
+                            is WheelStart.Collection -> w.name
+                        }
+                        val appearanceSubtitle = if (prefs.themeMode == ThemeMode.Light) {
+                            "${prefs.themeMode.label} · ${prefs.accent.label}"
+                        } else {
+                            "${prefs.themeMode.label} · ${prefs.darkStyle.label} · ${prefs.accent.label}"
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        SettingsHubRow(
+                            icon = Icons.Filled.Palette,
+                            title = "Appearance",
+                            subtitle = appearanceSubtitle,
+                            onClick = { activeSection = SettingsSection.Appearance },
                         )
-                        .selectable(
-                            selected = selected,
-                            role = Role.RadioButton,
-                            onClick = { vm.setThemeMode(mode) },
+                        SettingsHubRow(
+                            icon = Icons.Filled.GraphicEq,
+                            title = "Playback & Audio",
+                            subtitle = "${playbackPrefs.bufferProfile.label} · EQ: ${playbackPrefs.eqPreset.label}",
+                            onClick = { activeSection = SettingsSection.Playback },
                         )
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        mode.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        SettingsHubRow(
+                            icon = Icons.Filled.DirectionsCar,
+                            title = "Android Auto",
+                            subtitle = "${if (carPrefs.tiles) "Grid tiles" else "List rows"} · Play starts $wheelLabel",
+                            onClick = { activeSection = SettingsSection.AndroidAuto },
+                        )
+                        SettingsHubRow(
+                            icon = Icons.Filled.Alarm,
+                            title = "Scheduled Listening",
+                            subtitle = "Wake-up alarms & recurring station routines",
+                            onClick = { activeSection = SettingsSection.Routines },
+                        )
+                        SettingsHubRow(
+                            icon = Icons.Filled.Backup,
+                            title = "Backup & Diagnostics",
+                            subtitle = "JSON backup & error logs",
+                            onClick = { activeSection = SettingsSection.BackupDiagnostics },
+                        )
+                        SettingsHubRow(
+                            icon = Icons.Filled.Info,
+                            title = "About Nipper FM",
+                            subtitle = "Version, credits & open source",
+                            onClick = onOpenAbout,
+                            showDivider = false,
+                        )
+                        Spacer(Modifier.height(24.dp))
+                    }
+
+                    SettingsSection.Appearance -> AppearanceSettingsPage(vm)
+                    SettingsSection.Playback -> PlaybackAudioSettings(vm)
+                    SettingsSection.AndroidAuto -> AndroidAutoSettings(vm)
+                    SettingsSection.Routines -> {
+                        Spacer(Modifier.height(8.dp))
+                        ListeningRoutinesSettings(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .neuRaised(shape = RoundedCornerShape(22.dp), elevation = 5.dp)
+                                .padding(18.dp),
+                        )
+                        Spacer(Modifier.height(28.dp))
+                    }
+                    SettingsSection.BackupDiagnostics -> BackupDiagnosticsPage(
+                        errorLogCount = errorLogCount,
+                        onExportBackup = { exportLauncher.launch("nipperfm-backup.json") },
+                        onImportBackup = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                        onExportErrorLog = { errorLogLauncher.launch("nipperfm-playback-errors.txt") },
+                        onClearErrorLog = {
+                            vm.clearErrorLog()
+                            errorLogCount = 0
+                        },
                     )
                 }
             }
         }
-
-        Section("Dark surface")
-        Column(
-            Modifier
-                .selectableGroup()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            DarkStyle.entries.forEach { style ->
-                val selected = prefs.darkStyle == style
-                val shape = RoundedCornerShape(20.dp)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (selected) {
-                                Modifier.neuInset(shape = shape, depth = 4.dp, accentBorder = accent)
-                            } else {
-                                Modifier.neuRaised(shape = shape, elevation = 5.dp)
-                            },
-                        )
-                        .selectable(
-                            selected = selected,
-                            role = Role.RadioButton,
-                            onClick = { vm.setDarkStyle(style) },
-                        )
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = selected, onClick = null)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            style.label,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            style.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        Section("Accent color")
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .neuRaised(shape = RoundedCornerShape(24.dp), elevation = 5.dp)
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            val entries = Accent.entries
-            val firstRow = entries.take(4)
-            val secondRow = entries.drop(4)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                firstRow.forEach { item ->
-                    Swatch(item, item == prefs.accent) { vm.setAccent(item) }
-                }
-            }
-            if (secondRow.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    secondRow.forEach { item ->
-                        Swatch(item, item == prefs.accent) { vm.setAccent(item) }
-                    }
-                }
-            }
-        }
-
-        Section("Preview")
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .neuRaised(
-                    shape = RoundedCornerShape(26.dp),
-                    elevation = 7.dp,
-                    accentGlow = accent,
-                )
-                .padding(18.dp),
-        ) {
-            val demo = Station("preview", "KEXP 90.3", "", country = "United States", state = "Seattle")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StationArt(demo, 56.dp)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(demo.name, style = MaterialTheme.typography.titleMedium)
-                    Text("Seattle", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                PlayPauseButton(isPlaying = false, size = 48.dp, onClick = {})
-            }
-            Spacer(Modifier.height(14.dp))
-            WaveformArt(Modifier.fillMaxWidth())
-        }
-
-        Section("Backup & Restore")
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .neuRaised(shape = RoundedCornerShape(24.dp), elevation = 5.dp)
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                "Save or restore favorites, collections, car presets, custom streams, and appearance.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = { exportLauncher.launch("nipperfm-backup.json") },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Export")
-                }
-                OutlinedButton(
-                    onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Restore")
-                }
-            }
-        }
-
-        Section("Diagnostics")
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .neuRaised(shape = RoundedCornerShape(24.dp), elevation = 5.dp)
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                "Playback errors, retries and feed failovers are kept on this device only. " +
-                    "Export the log to share it when reporting a problem." +
-                    (errorLogCount?.let { " $it entries." } ?: ""),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = { errorLogLauncher.launch("nipperfm-playback-errors.txt") },
-                    enabled = errorLogCount != 0,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Export log")
-                }
-                OutlinedButton(
-                    onClick = {
-                        vm.clearErrorLog()
-                        errorLogCount = 0
-                    },
-                    enabled = errorLogCount != 0,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("Clear")
-                }
-            }
-        }
-
-        Section("About")
-        OutlinedButton(
-            onClick = onOpenAbout,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        ) {
-            Text("About Nipper FM")
-        }
-        Spacer(Modifier.height(32.dp))
     }
 
     pendingRestore?.let { (payload, summary) ->
@@ -432,30 +295,335 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
 }
 
 @Composable
+private fun SettingsHubRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    showDivider: Boolean = true,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (showDivider) {
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 74.dp, end = 20.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        )
+    }
+}
+
+@Composable
+private fun AppearanceSettingsPage(vm: AppViewModel) {
+    val prefs by vm.appearance.collectAsState()
+    val accent = MaterialTheme.colorScheme.primary
+
+    Section("Preview")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .neuRaised(
+                shape = RoundedCornerShape(22.dp),
+                elevation = 6.dp,
+                accentGlow = accent,
+            )
+            .padding(16.dp),
+    ) {
+        val demo = Station("preview", "KEXP 90.3 FM", "", country = "United States", state = "Seattle")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StationArt(demo, 52.dp, cornerRadius = 12.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(demo.name, style = MaterialTheme.typography.titleMedium)
+                Text("Seattle · Indie · 128k", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            PlayPauseButton(isPlaying = false, size = 44.dp, highContrast = true, onClick = {})
+        }
+        Spacer(Modifier.height(12.dp))
+        WaveformArt(Modifier.fillMaxWidth())
+    }
+
+    Section("Theme")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .neuInset(shape = RoundedCornerShape(20.dp), depth = 4.dp)
+            .padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        ThemeMode.entries.forEach { mode ->
+            val selected = prefs.themeMode == mode
+            val shape = RoundedCornerShape(15.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (selected) {
+                            Modifier.neuRaised(shape = shape, elevation = 4.dp, accentGlow = accent)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .selectable(
+                        selected = selected,
+                        role = Role.RadioButton,
+                        onClick = { vm.setThemeMode(mode) },
+                    )
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    mode.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    Section("Dark surface")
+    Column(
+        Modifier
+            .selectableGroup()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        DarkStyle.entries.forEach { style ->
+            val selected = prefs.darkStyle == style
+            val shape = RoundedCornerShape(18.dp)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (selected) {
+                            Modifier.neuInset(shape = shape, depth = 4.dp, accentBorder = accent)
+                        } else {
+                            Modifier.neuRaised(shape = shape, elevation = 5.dp)
+                        },
+                    )
+                    .selectable(
+                        selected = selected,
+                        role = Role.RadioButton,
+                        onClick = { vm.setDarkStyle(style) },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = selected, onClick = null)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        style.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        style.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    Section("Accent color")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .neuRaised(shape = RoundedCornerShape(22.dp), elevation = 5.dp)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val entries = Accent.entries
+        val firstRow = entries.take(4)
+        val secondRow = entries.drop(4)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            firstRow.forEach { item -> Swatch(item, item == prefs.accent) { vm.setAccent(item) } }
+        }
+        if (secondRow.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                secondRow.forEach { item -> Swatch(item, item == prefs.accent) { vm.setAccent(item) } }
+            }
+        }
+    }
+    Spacer(Modifier.height(28.dp))
+}
+
+@Composable
+private fun BackupDiagnosticsPage(
+    errorLogCount: Int?,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    onExportErrorLog: () -> Unit,
+    onClearErrorLog: () -> Unit,
+) {
+    Section("Backup & Restore")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .neuRaised(shape = RoundedCornerShape(22.dp), elevation = 5.dp)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            "Save or restore favorites, collections, car presets, custom streams, and appearance.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FilledTonalButton(
+                onClick = onExportBackup,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export")
+            }
+            OutlinedButton(
+                onClick = onImportBackup,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Restore")
+            }
+        }
+    }
+
+    Section("Diagnostics")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .neuRaised(shape = RoundedCornerShape(22.dp), elevation = 5.dp)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            "Playback errors, retries and feed failovers are kept on this device only. " +
+                "Export the log to share it when reporting a problem." +
+                (errorLogCount?.let { " $it entries." } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FilledTonalButton(
+                onClick = onExportErrorLog,
+                enabled = errorLogCount != 0,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export log")
+            }
+            OutlinedButton(
+                onClick = onClearErrorLog,
+                enabled = errorLogCount != 0,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Clear")
+            }
+        }
+    }
+    Spacer(Modifier.height(28.dp))
+}
+
+@Composable
 private fun PlaybackAudioSettings(vm: AppViewModel) {
     val prefs by vm.playbackPrefs.collectAsState()
     val resumePreference = remember(vm) { vm.resumeHeadset }
     val resumeHeadset by resumePreference.collectAsState(initial = false)
 
-    Section("Playback & Audio")
+    Section("Sound & Equalizer")
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .neuRaised(shape = RoundedCornerShape(24.dp), elevation = 5.dp)
+            .neuRaised(shape = RoundedCornerShape(22.dp), elevation = 5.dp)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        EqualizerPresetPicker(prefs.eqPreset, vm::setEqPreset)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        PlaybackSwitch("Spatial audio", prefs.spatialAudio, vm::setSpatialAudio)
+        PlaybackSwitch("Loudness normalization", prefs.loudnessNorm, vm::setLoudnessNorm)
+    }
+
+    Section("Streaming & Behavior")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .neuRaised(shape = RoundedCornerShape(22.dp), elevation = 5.dp)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PlaybackSwitch("Wi-Fi only", prefs.wifiOnly, vm::setWifiOnly)
         PlaybackSwitch("Resume when headphones reconnect", resumeHeadset, vm::setResumeHeadset)
-        Text("Resumes after an audio device disconnects.", style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Resumes after an audio device disconnects.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         PlaybackSwitch("Look up album artwork", prefs.trackArtwork, vm::setTrackArtwork)
         Text(
-            "When a station names the song, Nipper FM searches the iTunes catalog for its cover. " +
-                "Only the artist and title are sent.",
+            "When a station names the song, Nipper FM searches the iTunes catalog for its cover. Only the artist and title are sent.",
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        DataUsageSummary(vm)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         Text("Buffer profile", style = MaterialTheme.typography.titleMedium)
         NeuDropdownSelector(
             label = "${prefs.bufferProfile.label} · ${prefs.bufferProfile.subtitle}",
@@ -465,10 +633,20 @@ private fun PlaybackAudioSettings(vm: AppViewModel) {
             fillAnchor = true,
             onSelect = vm::setBufferProfile,
         )
-        EqualizerPresetPicker(prefs.eqPreset, vm::setEqPreset)
-        PlaybackSwitch("Spatial audio", prefs.spatialAudio, vm::setSpatialAudio)
-        PlaybackSwitch("Loudness normalization", prefs.loudnessNorm, vm::setLoudnessNorm)
     }
+
+    Section("Data Usage")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .neuRaised(shape = RoundedCornerShape(22.dp), elevation = 5.dp)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        DataUsageSummary(vm)
+    }
+    Spacer(Modifier.height(28.dp))
 }
 
 @Composable
@@ -492,12 +670,12 @@ private fun AndroidAutoSettings(vm: AppViewModel) {
         a == b || (a is WheelStart.Collection && b is WheelStart.Collection && a.name.equals(b.name, ignoreCase = true))
     }?.label ?: "Last station"
 
-    Section("Android Auto")
+    Spacer(Modifier.height(10.dp))
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .neuRaised(shape = RoundedCornerShape(24.dp), elevation = 5.dp)
+            .neuRaised(shape = RoundedCornerShape(22.dp), elevation = 5.dp)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -505,7 +683,9 @@ private fun AndroidAutoSettings(vm: AppViewModel) {
         Text(
             "Presets and playlists appear as a grid of station logos instead of rows.",
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         Text("Steering wheel Play starts", style = MaterialTheme.typography.titleMedium)
         NeuDropdownSelector(
             label = selectedLabel,
@@ -519,8 +699,10 @@ private fun AndroidAutoSettings(vm: AppViewModel) {
             "Also applies to Bluetooth play buttons and \"Play Nipper FM\". Next and previous move " +
                 "through the chosen playlist. Collections appear under Playlists in the car.",
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    Spacer(Modifier.height(28.dp))
 }
 
 /** Measured streaming data for this month and last month, split into mobile and Wi-Fi. */
@@ -530,11 +712,10 @@ private fun DataUsageSummary(vm: AppViewModel) {
     val thisKey = remember { DataUsageMath.monthKey(System.currentTimeMillis()) }
     val current = months.firstOrNull { it.month == thisKey } ?: MonthlyUsage(thisKey, 0, 0)
     val last = months.firstOrNull { it.month == DataUsageMath.previousMonth(thisKey) }
-    Text("Data streamed", style = MaterialTheme.typography.titleMedium)
     UsageLine("This month", current)
     Text(
         "${DataUsageEstimator.formatHourly(128)} at 128 kbps on mobile data.",
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodySmall.tabular(),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (last != null) UsageLine("Last month", last)
@@ -549,7 +730,7 @@ private fun UsageLine(label: String, usage: MonthlyUsage) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
         Text(
             "Mobile ${DataUsageMath.format(usage.mobileBytes)} · Wi-Fi ${DataUsageMath.format(usage.wifiBytes)}",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.tabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -614,7 +795,7 @@ private fun PreviewRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(value, style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -622,16 +803,15 @@ private fun PreviewRow(label: String, value: String) {
 private fun Section(title: String) {
     Text(
         title,
-        style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.padding(start = 18.dp, top = 22.dp, bottom = 10.dp),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp),
     )
 }
 
 @Composable
 private fun Swatch(accent: Accent, selected: Boolean, onClick: () -> Unit) {
     val isDark = MaterialTheme.colorScheme.background.luminanceIsDark()
-    // For Graphite in Light mode, display the warm off-white swatch inside a crisp dark-slate ring
-    // so the swatch looks off-white while remaining clearly visible on Paper White.
     val isLightGraphite = !isDark && accent == Accent.OffWhite
     val swatchArgb = if (isDark || isLightGraphite) accent.dark else accent.light
     val fill = Color(swatchArgb)

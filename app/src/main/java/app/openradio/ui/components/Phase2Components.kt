@@ -55,7 +55,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -93,6 +92,7 @@ fun CompactNeuSearchField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    onSearch: (() -> Unit)? = null,
     trailingContent: @Composable () -> Unit = {},
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -105,7 +105,7 @@ fun CompactNeuSearchField(
                 depth = 3.5.dp,
                 accentBorder = if (value.isNotEmpty()) accent else null,
             )
-            .padding(start = 14.dp, end = 6.dp),
+            .padding(start = 15.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -137,7 +137,11 @@ fun CompactNeuSearchField(
                 ),
                 cursorBrush = SolidColor(accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions.Default,
+                keyboardActions = if (onSearch != null) {
+                    KeyboardActions(onSearch = { onSearch() })
+                } else {
+                    KeyboardActions.Default
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
         }

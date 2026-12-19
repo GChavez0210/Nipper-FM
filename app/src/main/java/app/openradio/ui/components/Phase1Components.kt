@@ -31,7 +31,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -66,7 +65,7 @@ fun LastStationShortcutCard(
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(18.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -76,15 +75,15 @@ fun LastStationShortcutCard(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StationArt(station, 48.dp)
+        StationArt(station, 48.dp, cornerRadius = 11.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.History, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+                Icon(Icons.Filled.History, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    "Last station • Ready to start",
-                    style = MaterialTheme.typography.labelMedium,
+                    "Resume listening",
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = accent,
                 )
@@ -106,15 +105,13 @@ fun LastStationShortcutCard(
                 )
             }
         }
-        Spacer(Modifier.width(8.dp))
-        IconButton(
+        Spacer(Modifier.width(10.dp))
+        PlayPauseButton(
+            isPlaying = false,
+            size = 40.dp,
             onClick = onPlayNow,
-            modifier = Modifier
-                .size(42.dp)
-                .neuRaised(shape = RoundedCornerShape(14.dp), elevation = 4.dp),
-        ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = "Play ${station.name}", tint = accent)
-        }
+            highContrast = true,
+        )
     }
 }
 
