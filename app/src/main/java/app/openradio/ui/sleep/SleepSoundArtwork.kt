@@ -11,6 +11,9 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorNode
 import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withSave
+import androidx.core.graphics.withTranslation
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
@@ -39,7 +42,7 @@ internal object SleepSoundArtwork {
     }.getOrNull()?.also { cache[soundId] = it }
 
     fun render(soundId: String, sizePx: Int): Bitmap {
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(sizePx, sizePx)
         val canvas = Canvas(bitmap)
         val size = sizePx.toFloat()
         // Media surfaces are dark, so always use the dark-theme palette.
@@ -52,24 +55,23 @@ internal object SleepSoundArtwork {
         )
         val icon = iconForSound(soundId)
         val iconPx = size * ICON_FRACTION
-        canvas.save()
-        canvas.translate((size - iconPx) / 2f, (size - iconPx) / 2f)
-        canvas.scale(iconPx / icon.viewportWidth, iconPx / icon.viewportHeight)
-        drawNode(canvas, icon.root, sleepIconTint(soundId, dark = true).toArgb())
-        canvas.restore()
+        canvas.withTranslation((size - iconPx) / 2f, (size - iconPx) / 2f) {
+            scale(iconPx / icon.viewportWidth, iconPx / icon.viewportHeight)
+            drawNode(this, icon.root, sleepIconTint(soundId, dark = true).toArgb())
+        }
         return bitmap
     }
 
     private fun drawNode(canvas: Canvas, node: VectorNode, tint: Int) {
         when (node) {
             is VectorGroup -> {
-                canvas.save()
-                canvas.translate(node.translationX + node.pivotX, node.translationY + node.pivotY)
-                canvas.rotate(node.rotation)
-                canvas.scale(node.scaleX, node.scaleY)
-                canvas.translate(-node.pivotX, -node.pivotY)
-                node.forEach { drawNode(canvas, it, tint) }
-                canvas.restore()
+                canvas.withSave {
+                    translate(node.translationX + node.pivotX, node.translationY + node.pivotY)
+                    rotate(node.rotation)
+                    scale(node.scaleX, node.scaleY)
+                    translate(-node.pivotX, -node.pivotY)
+                    node.forEach { drawNode(this, it, tint) }
+                }
             }
             is VectorPath -> {
                 // Material icons are filled shapes; the tint replaces the fill, as Icon() does.
