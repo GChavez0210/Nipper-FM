@@ -406,7 +406,9 @@ class PlaybackConnection(private val context: Context) {
         } else {
             PlaybackStatusRules.derive(
                 hasItem = item != null,
-                playWhenReady = c.playWhenReady && c.playbackState != Player.STATE_ENDED,
+                playWhenReady = c.playWhenReady &&
+                    c.playbackState != Player.STATE_ENDED &&
+                    (c.playbackState != Player.STATE_IDLE || c.playerError != null),
                 isReady = c.playbackState == Player.STATE_READY,
                 isBuffering = c.playbackState == Player.STATE_BUFFERING,
                 hasError = c.playerError != null,

@@ -59,10 +59,33 @@ class TrackInfoPlayer(
         /**
          * APIC cover bytes from the stream's timed ID3. ExoPlayer never exposes these in
          * `mediaMetadata` for station items (their artwork URI takes priority), so they are applied
-         * here. Compared by reference: the service reuses the same array for the same track.
+         * here.
          */
         val embeddedArtwork: ByteArray? = null,
-    )
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is Enrichment) return false
+            return mediaId == other.mediaId &&
+                rawTitle == other.rawTitle &&
+                rawArtist == other.rawArtist &&
+                track == other.track &&
+                artworkUri == other.artworkUri &&
+                clearEmbeddedArtwork == other.clearEmbeddedArtwork &&
+                embeddedArtwork.contentEquals(other.embeddedArtwork)
+        }
+
+        override fun hashCode(): Int {
+            var result = mediaId?.hashCode() ?: 0
+            result = 31 * result + rawTitle.hashCode()
+            result = 31 * result + rawArtist.hashCode()
+            result = 31 * result + (track?.hashCode() ?: 0)
+            result = 31 * result + (artworkUri?.hashCode() ?: 0)
+            result = 31 * result + clearEmbeddedArtwork.hashCode()
+            result = 31 * result + (embeddedArtwork?.contentHashCode() ?: 0)
+            return result
+        }
+    }
 
     var enrichment: Enrichment? = null
         private set
@@ -70,6 +93,11 @@ class TrackInfoPlayer(
     fun updateEnrichment(value: Enrichment?) {
         if (value == enrichment) return
         enrichment = value
+        invalidateState()
+    }
+
+    /** Recomputes available commands and metadata (e.g. when Cast connects or disconnects while idle). */
+    fun refreshState() {
         invalidateState()
     }
 
@@ -165,10 +193,13 @@ class TrackInfoPlayer(
         if (embedded != null) {
             builder.setArtworkData(embedded, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         }
-        // Artwork embedded in the current track (ID3 APIC) wins over a looked-up cover.
-        if (e.track != null && e.artworkUri != null &&
-            (e.clearEmbeddedArtwork || (base.artworkData == null && embedded == null))
-        ) {
+        val hasEmbedded = embedded != null ||
+            (e.track != null && !e.clearEmbeddedArtwork && base.artworkData != null)
+        if (hasEmbedded) {
+            // Clear the inherited station artworkUri so legacy controllers (Android Auto, Bluetooth)
+            // display the embedded APIC cover bitmap instead of preferring the station logo URI.
+            builder.setArtworkUri(null)
+        } else if (e.track != null && e.artworkUri != null) {
             builder.setArtworkUri(e.artworkUri)
         }
         return builder.build()
@@ -187,10 +218,12 @@ class TrackInfoPlayer(
 /** When a skip should start playback rather than move through the queue (see [TrackInfoPlayer.IdleSkip]). */
 object IdleSkipRule {
     /**
-     * Only a player that was never started, or was stopped, and is not reporting an error. A
-     * failed station keeps the normal skip so the driver can move past it; a paused player keeps
+     * Only a player that was never started, or was stopped, and is not reporting an error.
+     * Note that ExoPlayer's `stop()` transitions to `Player.STATE_IDLE` without clearing
+     * `playWhenReady`, so we intentionally do not require `!playWhenReady` here. A failed station
+     * keeps the normal skip so the driver can move past it; a paused player (`STATE_READY`) keeps
      * it too, so skipping while paused still just changes the station.
      */
-    fun startsPlayback(isCastingRemote: Boolean, playbackState: Int, hasError: Boolean, playWhenReady: Boolean): Boolean =
-        !isCastingRemote && playbackState == Player.STATE_IDLE && !hasError && !playWhenReady
+    fun startsPlayback(isCastingRemote: Boolean, playbackState: Int, hasError: Boolean): Boolean =
+        !isCastingRemote && playbackState == Player.STATE_IDLE && !hasError
 }

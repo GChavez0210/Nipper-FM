@@ -12,6 +12,7 @@ import app.openradio.domain.FavoriteSort
 import app.openradio.domain.FavoritesQuery
 import app.openradio.domain.Station
 import app.openradio.ui.theme.AppearancePrefs
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -113,5 +114,24 @@ class StationRepositoryFavoriteOrderTest {
         repo.saveFavoriteOrder(listOf("a", "b", "c"))
         repo.restoreBackup(backup, replace = false)
         assertEquals(listOf("a", "b", "c"), customIds())
+
+        // Merge with a newly imported station leaves the newcomer unplaced (null favoriteOrder).
+        repo.setFavorite(st("c"), false)
+        repo.restoreBackup(backup, replace = false)
+        assertNull(repo.favoritesNow().single { it.station.id == "c" }.favoriteOrder)
+        assertEquals(listOf("c", "a", "b"), customIds())
+    }
+
+    @Test fun concurrentSaveFavoriteOrderCallsKeepValidSequentialSlots() = runBlocking {
+        favorite("a", "b", "c", "d", "e")
+        val jobs = (0 until 10).map { i ->
+            async {
+                val order = if (i % 2 == 0) listOf("e", "d", "c", "b", "a") else listOf("a", "c", "e", "b", "d")
+                repo.saveFavoriteOrder(order)
+            }
+        }
+        jobs.forEach { it.await() }
+        val slots = repo.favoritesNow().mapNotNull { it.favoriteOrder }.sorted()
+        assertEquals(listOf(0, 1, 2, 3, 4), slots)
     }
 }
