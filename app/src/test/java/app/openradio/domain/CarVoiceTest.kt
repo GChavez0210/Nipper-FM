@@ -93,6 +93,10 @@ class CarVoiceTest {
         assertEquals(VoiceIntent("kexp from seattle", null, null), VoiceRequestParser.parse("play KEXP from Seattle"))
         assertEquals(VoiceIntent("radio paradise", null, null), VoiceRequestParser.parse("play radio paradise"))
         assertTrue(VoiceRequestParser.parse("some relaxing music").isCategory)
+        assertEquals(VoiceAction.SurpriseMe, VoiceRequestParser.parse("surprise me").action)
+        assertEquals(VoiceAction.SurpriseMe, VoiceRequestParser.parse("play something random").action)
+        assertEquals(VoiceAction.ResumePodcast, VoiceRequestParser.parse("play my podcasts").action)
+        assertEquals(VoiceAction.ResumePodcast, VoiceRequestParser.parse("resume podcast").action)
     }
 
     // ---- Car browse cache ------------------------------------------------------------------
@@ -124,5 +128,49 @@ class CarVoiceTest {
         } catch (_: IOException) {
         }
         dir.deleteRecursively()
+    }
+
+    @Test fun voiceFavoriteCollisionPhrasesAndExactAliases() {
+        val collisionStations = listOf(
+            Station("p1", "Podcast Radio", "u"),
+            Station("p2", "Podcast FM", "u"),
+            Station("r1", "Random Radio", "u"),
+            Station("k1", "KEXP 90.3 FM", "u"),
+        )
+        assertTrue(VoiceMatch.bestScored("Play Podcast Radio", collisionStations)!!.score >= VoiceMatch.STRONG_SCORE)
+        assertEquals("p1", VoiceMatch.bestScored("Play Podcast Radio", collisionStations)!!.station.id)
+        assertEquals("p2", VoiceMatch.bestScored("Play Podcast FM", collisionStations)!!.station.id)
+        assertEquals("r1", VoiceMatch.bestScored("Play Random Radio", collisionStations)!!.station.id)
+        assertEquals("k1", VoiceMatch.bestScored("Play KEXP", collisionStations)!!.station.id)
+        assertEquals(VoiceAction.SurpriseMe, VoiceRequestParser.parse("Surprise me").action)
+        assertEquals(VoiceAction.ResumePodcast, VoiceRequestParser.parse("Play my podcasts").action)
+        assertEquals(VoiceIntent(null, "jazz", "FR"), VoiceRequestParser.parse("Play jazz from France"))
+    }
+
+    @Test fun carSearchCacheReusesSnapshotExpiresAndEvictsLru() {
+        var now = 1_000L
+        val cache = CarSearchCache<String>(maxEntries = 2, ttlMs = 5_000L, clock = { now })
+
+        cache.put("  Jazz  ", listOf("s1", "s2", "p1"))
+        assertEquals(listOf("s1", "s2", "p1"), cache.get("jazz"))
+
+        // Out-of-order queries stay isolated under their own keys.
+        cache.put("rock", listOf("r1"))
+        assertEquals(listOf("s1", "s2", "p1"), cache.get("jazz"))
+        assertEquals(listOf("r1"), cache.get("ROCK"))
+
+        // LRU eviction keeps recently read entries ("rock" and "news") and drops oldest ("jazz").
+        cache.put("news", listOf("n1"))
+        assertNull(cache.get("jazz"))
+        assertEquals(listOf("r1"), cache.get("rock"))
+        assertEquals(listOf("n1"), cache.get("news"))
+
+        // TTL expiry drops stale snapshots.
+        now = 7_000L
+        assertNull(cache.get("rock"))
+
+        cache.put("ambient", listOf("a1"))
+        cache.invalidateAll()
+        assertNull(cache.get("ambient"))
     }
 }

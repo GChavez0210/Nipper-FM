@@ -84,6 +84,7 @@ class StationRepository(
     }
 
     suspend fun recentsNow(): List<Station> = dao.recents(MAX_RECENTS).map { it.toStation() }
+    suspend fun latestRecentPlayedAt(): Long? = dao.recents(1).firstOrNull()?.lastPlayedAt
     suspend fun carPresetsNow(): List<Station> = PresetOrdering.carPresets(favoritesNow())
     suspend fun localStation(id: String): Station? = dao.get(id)?.toStation()
     suspend fun searchFavorites(query: String): List<Station> = dao.searchFavorites(query).map { it.toStation() }

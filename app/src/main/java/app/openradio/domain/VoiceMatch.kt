@@ -18,6 +18,13 @@ object VoiceMatch {
     )
     private val trailingFillers = Regex("(?:\\s+(?:on nipper fm|on nipper|on nipperfm|radio station|station|please))+$|\\s+radio$")
 
+    private fun stripLeading(raw: String): String {
+        val q = normalize(raw).replace(leadingFillers, "").trim()
+        // "play the radio" / "play something" name no station at all.
+        if (q in NOTHING_IN_PARTICULAR) return ""
+        return joinSpelledLetters(numberWordsToDigits(q))
+    }
+
     fun cleanQuery(raw: String): String {
         val q = normalize(raw).replace(leadingFillers, "").trim()
         // "play the radio" / "play something" name no station at all.
@@ -147,7 +154,8 @@ object VoiceMatch {
         val qc = core(q).ifEmpty { q }
         val nc = core(n).ifEmpty { n }
         return when {
-            n == q || nc == qc -> 100
+            n == q -> 100
+            nc == qc -> 98
             compact(n) == compact(q) || compact(nc) == compact(qc) -> 95
             n.startsWith(q) || nc.startsWith(qc) -> 90
             " $n ".contains(" $q ") -> 80
@@ -173,9 +181,11 @@ object VoiceMatch {
     fun bestScored(query: String, candidates: List<Station>, minScore: Int = MIN_SCORE): Scored? {
         val q = cleanQuery(query)
         if (q.isEmpty()) return null
+        val full = stripLeading(query)
         var best: Scored? = null
         for (c in candidates) {
-            val s = score(q, c.name)
+            val base = score(q, c.name)
+            val s = if (full != q && normalizeName(c.name) == full) max(base, 100) else base
             if (s >= minScore && (best == null || s > best.score)) best = Scored(c, s)
         }
         return best

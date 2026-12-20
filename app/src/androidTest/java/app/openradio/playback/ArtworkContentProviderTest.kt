@@ -40,6 +40,21 @@ class ArtworkContentProviderTest {
         assertNotNull("Expected bundled nipper_fm_logo PNG", defaultBitmap)
         assertTrue(defaultBitmap!!.width > 0 && defaultBitmap.height > 0)
 
+        // 1b. Android Auto tab icons and Hi-Fi mood/country/playlist/action tiles render valid PNGs.
+        for (uri in listOf(
+            ArtworkContentProvider.tabIconUri("home"),
+            ArtworkContentProvider.tabIconUri("podcasts"),
+            ArtworkContentProvider.moodTileUri("downtempo"),
+            ArtworkContentProvider.countryTileUri("US"),
+            ArtworkContentProvider.playlistTileUri("Commute"),
+            ArtworkContentProvider.actionTileUri("surprise"),
+        )) {
+            assertEquals("image/png", resolver.getType(uri))
+            val bmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            assertNotNull("Expected PNG for $uri", bmp)
+            assertTrue(bmp!!.width > 0 && bmp.height > 0)
+        }
+
         // 2. Station without favicon & podcast without artwork use the Nipper logo content:// URI,
         //    while round-tripping back to null domain URLs.
         val bareStation = Station("st-bare", "Bare FM", "https://bare.example/stream")
@@ -121,6 +136,106 @@ class ArtworkContentProviderTest {
             assertEquals(defaultBitmap.height, failedRemote.height)
         } finally {
             server.shutdown()
+        }
+    }
+
+    @Test
+    fun carArtworkDimensionsAlphaValidationDiskCacheAndConcurrency() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver = context.contentResolver
+        val cacheDir = java.io.File(context.cacheDir, "car_art_v2")
+        cacheDir.deleteRecursively()
+
+        // 1. Default mascot fallback card is 512x512 opaque PNG cached under cacheDir/car_art_v2.
+        val defaultUri = ArtworkContentProvider.defaultLogoUri()
+        val defaultBmp = requireNotNull(resolver.openInputStream(defaultUri)?.use { BitmapFactory.decodeStream(it) })
+        assertEquals(512, defaultBmp.width)
+        assertEquals(512, defaultBmp.height)
+        assertEquals(255, android.graphics.Color.alpha(defaultBmp.getPixel(0, 0)))
+        assertTrue(java.io.File(cacheDir, "nipper_fm_default_card.png").isFile)
+
+        // 2. All 4 root tab icons are 128x128 transparent monochrome white PNGs.
+        for (tab in listOf("home", "library", "podcasts", "explore")) {
+            val uri = ArtworkContentProvider.tabIconUri(tab)
+            assertEquals("image/png", resolver.getType(uri))
+            val bmp = requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) })
+            assertEquals("Tab $tab width", 128, bmp.width)
+            assertEquals("Tab $tab height", 128, bmp.height)
+            assertEquals("Tab $tab corner must be transparent", 0, android.graphics.Color.alpha(bmp.getPixel(0, 0)))
+            var opaquePixels = 0
+            for (y in 0 until bmp.height) {
+                for (x in 0 until bmp.width) {
+                    val px = bmp.getPixel(x, y)
+                    val a = android.graphics.Color.alpha(px)
+                    if (a > 0) {
+                        opaquePixels++
+                        assertEquals("Tab $tab must be monochrome white R", 255, android.graphics.Color.red(px))
+                        assertEquals("Tab $tab must be monochrome white G", 255, android.graphics.Color.green(px))
+                        assertEquals("Tab $tab must be monochrome white B", 255, android.graphics.Color.blue(px))
+                    }
+                }
+            }
+            assertTrue("Tab $tab should draw visible strokes", opaquePixels > 100)
+            assertTrue(java.io.File(cacheDir, "icon_$tab.png").isFile)
+        }
+
+        // 3. Generated tiles are 512x512 opaque PNGs cached on disk and reused on subsequent reads.
+        val tileUris = listOf(
+            ArtworkContentProvider.moodTileUri("downtempo") to "tile_mood_downtempo.png",
+            ArtworkContentProvider.genreTileUri("jazz") to "tile_genre_jazz.png",
+            ArtworkContentProvider.countryTileUri("MX") to "tile_country_mx.png",
+            ArtworkContentProvider.playlistTileUri("all_favorites") to "tile_playlist_all_favorites.png",
+            ArtworkContentProvider.actionTileUri("surprise") to "tile_action_surprise.png",
+        )
+        for ((uri, fileName) in tileUris) {
+            val bmp = requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) })
+            assertEquals(512, bmp.width)
+            assertEquals(512, bmp.height)
+            assertEquals(255, android.graphics.Color.alpha(bmp.getPixel(0, 0)))
+            val cached = java.io.File(cacheDir, fileName)
+            assertTrue("Expected cache file $fileName", cached.isFile && cached.length() > 0L)
+            val mtime = cached.lastModified()
+            val bmp2 = requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) })
+            assertEquals(512, bmp2.width)
+            assertEquals("Expected disk cache hit without rewriting $fileName", mtime, cached.lastModified())
+        }
+
+        // 4. Reject invalid tile kinds, invalid keys, and unknown paths.
+        val auth = ArtworkContentProvider.authority
+        for (bad in listOf(
+            "content://$auth/tile/unknown/jazz",
+            "content://$auth/tile/mood/bad\$key",
+            "content://$auth/icon/../secret",
+            "content://$auth/unknown",
+        )) {
+            val uri = Uri.parse(bad)
+            assertNull("Expected null MIME type for $bad", resolver.getType(uri))
+            try {
+                resolver.openInputStream(uri)?.close()
+                fail("Expected FileNotFoundException for $bad")
+            } catch (_: FileNotFoundException) {
+                // expected
+            }
+        }
+
+        // 5. Concurrent uncached requests all decode cleanly without file truncation or race.
+        val concurrentUri = ArtworkContentProvider.genreTileUri("concurrent_test_tile")
+        java.io.File(cacheDir, "tile_genre_concurrent_test_tile.png").delete()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+        try {
+            val futures = (1..8).map {
+                pool.submit<Bitmap?> {
+                    resolver.openInputStream(concurrentUri)?.use { BitmapFactory.decodeStream(it) }
+                }
+            }
+            for (f in futures) {
+                val bmp = f.get(10, java.util.concurrent.TimeUnit.SECONDS)
+                assertNotNull("Concurrent decode should succeed", bmp)
+                assertEquals(512, bmp!!.width)
+                assertEquals(512, bmp.height)
+            }
+        } finally {
+            pool.shutdownNow()
         }
     }
 }
