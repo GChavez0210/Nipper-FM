@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Forest
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Roofing
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Thunderstorm
+import androidx.compose.material.icons.filled.Water
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.outlined.Bedtime
@@ -407,6 +409,8 @@ internal fun sleepMoodColors(id: String, dark: Boolean): Pair<Color, Color> =
             "rain-roof" -> Color(0xFF26334A) to Color(0xFF161D2B)
             "thunderstorm" -> Color(0xFF26264E) to Color(0xFF16162E)
             "ocean" -> Color(0xFF183A44) to Color(0xFF10222A)
+            "river" -> Color(0xFF1B3A4B) to Color(0xFF10222E)
+            "forest" -> Color(0xFF1D3B2C) to Color(0xFF11221A)
             "campfire" -> Color(0xFF472A1E) to Color(0xFF241612)
             "night" -> Color(0xFF2E224A) to Color(0xFF18142B)
             "fan" -> Color(0xFF23303B) to Color(0xFF151C24)
@@ -421,6 +425,8 @@ internal fun sleepMoodColors(id: String, dark: Boolean): Pair<Color, Color> =
             "rain-roof" -> Color(0xFFD8E3EE) to Color(0xFFEDF2F8)
             "thunderstorm" -> Color(0xFFDADAF6) to Color(0xFFECECFB)
             "ocean" -> Color(0xFFCDE9EE) to Color(0xFFE7F5F8)
+            "river" -> Color(0xFFCDE5F2) to Color(0xFFE8F4FA)
+            "forest" -> Color(0xFFD2EAD9) to Color(0xFFEAF5EE)
             "campfire" -> Color(0xFFF6DEC9) to Color(0xFFFAF0E6)
             "night" -> Color(0xFFE2D8F6) to Color(0xFFF2EDFB)
             "fan" -> Color(0xFFD8E6EE) to Color(0xFFECF3F8)
@@ -437,6 +443,8 @@ internal fun sleepIconTint(id: String, dark: Boolean): Color =
             "rain", "rain-roof" -> Color(0xFF8FB8FF)
             "thunderstorm" -> Color(0xFFA496FF)
             "ocean" -> Color(0xFF6CD6DF)
+            "river" -> Color(0xFF7CC8F2)
+            "forest" -> Color(0xFF7AD9A3)
             "campfire" -> Color(0xFFFFA566)
             "night" -> Color(0xFFC19EFF)
             "fan" -> Color(0xFF9AC5DC)
@@ -450,6 +458,8 @@ internal fun sleepIconTint(id: String, dark: Boolean): Color =
             "rain", "rain-roof" -> Color(0xFF24529E)
             "thunderstorm" -> Color(0xFF4E3CA8)
             "ocean" -> Color(0xFF0E6C7A)
+            "river" -> Color(0xFF18628A)
+            "forest" -> Color(0xFF1F6E43)
             "campfire" -> Color(0xFFA84C14)
             "night" -> Color(0xFF5A34A8)
             "fan" -> Color(0xFF2B6480)
@@ -465,6 +475,8 @@ internal fun iconForSound(id: String): ImageVector = when (id) {
     "rain-roof" -> Icons.Filled.Roofing
     "thunderstorm" -> Icons.Filled.Thunderstorm
     "ocean" -> Icons.Filled.Waves
+    "river" -> Icons.Filled.Water
+    "forest" -> Icons.Filled.Forest
     "campfire" -> Icons.Filled.LocalFireDepartment
     "night" -> Icons.Filled.NightsStay
     "fan" -> Icons.Filled.Air

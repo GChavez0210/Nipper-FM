@@ -37,6 +37,14 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      - name: Verify bundled sleep loops
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --yes ffmpeg
+          fi
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -v
+
       - name: Unit tests
         run: ./gradlew :app:testGithubDebugUnitTest :app:testPlayDebugUnitTest --stacktrace
 
