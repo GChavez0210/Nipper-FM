@@ -18,8 +18,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaBrowser
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import androidx.test.platform.app.InstrumentationRegistry
@@ -66,11 +68,25 @@ class RadioSessionTest {
     private val token = SessionToken(app, ComponentName(app, RadioService::class.java))
 
     @Test
-    fun browseRootExposesPresetsPlaylistsRecentsAndBrowse() = withBrowser { browser ->
-        assertEquals(MediaIds.ROOT, browser.getLibraryRoot(null).await().value?.mediaId)
+    fun browseRootExposesHomeLibraryPodcastsAndExploreWithTabIcons() = withBrowser { browser ->
+        val rootResult = browser.getLibraryRoot(null).await()
+        assertEquals(MediaIds.ROOT, rootResult.value?.mediaId)
+        assertTrue(rootResult.params?.extras?.getBoolean(CarMediaExtras.CONTENT_STYLE_SUPPORTED) == true)
+        assertTrue(rootResult.params?.extras?.getBoolean(CarMediaExtras.SEARCH_SUPPORTED) == true)
         val children = browser.getChildren(MediaIds.ROOT, 0, 20, null).await().value.orEmpty()
-        assertEquals(listOf(MediaIds.PRESETS, MediaIds.PLAYLISTS, MediaIds.RECENTS, MediaIds.BROWSE), children.map { it.mediaId })
+        assertEquals(listOf(MediaIds.PRESETS, MediaIds.PLAYLISTS, MediaIds.PODCASTS, MediaIds.BROWSE), children.map { it.mediaId })
+        assertTrue(children.all { it.mediaMetadata.artworkUri?.toString()?.contains(".artwork/icon/") == true })
         assertFalse(browser.playWhenReady)
+    }
+
+    @Test
+    fun podcastBrowseMetadataUsesMedia3ProgressContract() {
+        val episode = PodcastEpisodePlayback("https://example.org/feed", "ep", "Episode", "Show", null,
+            "https://example.org/episode.mp3", null, 100_000L)
+        val extras = requireNotNull(episode.toMediaItem(playable = false, progressFraction = 0.25f).mediaMetadata.extras)
+        assertEquals(androidx.media3.session.MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED,
+            extras.getInt(androidx.media3.session.MediaConstants.EXTRAS_KEY_COMPLETION_STATUS))
+        assertEquals(0.25, extras.getDouble(androidx.media3.session.MediaConstants.EXTRAS_KEY_COMPLETION_PERCENTAGE), 0.0)
     }
 
     @Test
@@ -968,11 +984,13 @@ class RadioSessionTest {
             withTimeout(3_000) { while (browser.isPlaying) delay(25) }
             val livePosition = browser.currentPosition
             org.junit.Assert.assertTrue(livePosition >= 30_000)
-            browser.seekTo(livePosition - 30_000)
+            val rewind = browser.sendCustomCommand(SessionCommand(SessionKeys.CMD_TIMESHIFT_SEEK_BACK, Bundle.EMPTY), Bundle.EMPTY).await()
+            assertEquals(SessionResult.RESULT_SUCCESS, rewind.resultCode)
             withTimeout(3_000) { while (browser.currentPosition > livePosition - 29_000) delay(25) }
             browser.play()
             awaitPlaying(browser)
-            browser.seekToDefaultPosition()
+            val goLive = browser.sendCustomCommand(SessionCommand(SessionKeys.CMD_TIMESHIFT_GO_LIVE, Bundle.EMPTY), Bundle.EMPTY).await()
+            assertEquals(SessionResult.RESULT_SUCCESS, goLive.resultCode)
             withTimeout(3_000) { while (browser.currentPosition < livePosition - 1_000) delay(25) }
         }
     }
@@ -1054,9 +1072,12 @@ class RadioSessionTest {
                     app.container.stations.pin(s1.id)
                     app.container.stations.pin(s2.id)
 
-                    // Browse tab holds Countries and Genres & moods, and both load non-empty lists.
-                    val browseChildren = browser.getChildren(MediaIds.BROWSE, 0, 20, null).await().value.orEmpty()
-                    assertEquals(listOf(MediaIds.COUNTRIES, MediaIds.GENRES), browseChildren.map { it.mediaId })
+                    // Explore tab surfaces Surprise Me, mood tiles, countries, and All Genres/All Countries.
+                    val browseChildren = browser.getChildren(MediaIds.BROWSE, 0, 40, null).await().value.orEmpty()
+                    val browseIds = browseChildren.map { it.mediaId }
+                    assertTrue(MediaIds.SURPRISE_ME in browseIds)
+                    assertTrue(MediaIds.COUNTRIES in browseIds)
+                    assertTrue(MediaIds.GENRES in browseIds)
                     assertTrue(browser.getChildren(MediaIds.COUNTRIES, 0, 20, null).await().value.orEmpty().isNotEmpty())
                     assertTrue(browser.getChildren(MediaIds.GENRES, 0, 20, null).await().value.orEmpty().isNotEmpty())
 
@@ -1089,10 +1110,10 @@ class RadioSessionTest {
                         while (changed.none { it.first == MediaIds.ROOT } || changed.none { it.first == MediaIds.PLAYLISTS }) delay(25)
                     }
                     val rootOff = browser.getChildren(MediaIds.ROOT, 0, 20, null).await().value.orEmpty()
-                    assertNull(rootOff.first { it.mediaId == MediaIds.PRESETS }.mediaMetadata.extras)
+                    assertEquals(0, rootOff.first { it.mediaId == MediaIds.PRESETS }.mediaMetadata.extras?.getInt(CONTENT_STYLE_PLAYABLE_HINT, 0) ?: 0)
                     val playlistsOff = browser.getChildren(MediaIds.PLAYLISTS, 0, 50, null).await().value.orEmpty()
-                    assertNull(playlistsOff.first { it.mediaId == MediaIds.ALL_FAVORITES }.mediaMetadata.extras)
-                    assertNull(playlistsOff.first { it.mediaId == MediaIds.playlist(jazzGroup) }.mediaMetadata.extras)
+                    assertEquals(0, playlistsOff.first { it.mediaId == MediaIds.ALL_FAVORITES }.mediaMetadata.extras?.getInt(CONTENT_STYLE_PLAYABLE_HINT, 0) ?: 0)
+                    assertEquals(0, playlistsOff.first { it.mediaId == MediaIds.playlist(jazzGroup) }.mediaMetadata.extras?.getInt(CONTENT_STYLE_PLAYABLE_HINT, 0) ?: 0)
 
                     // Picking s1 inside Jazz queues Jazz ([s3, s1]) and next/prev stay within it.
                     val jazzItems = browser.getChildren(MediaIds.playlist(jazzGroup), 0, 20, null).await().value.orEmpty()
@@ -1499,6 +1520,17 @@ class RadioSessionTest {
                 it.icon == CommandButton.ICON_HEART_FILLED || it.icon == CommandButton.ICON_HEART_UNFILLED
             })
 
+            // Exercise the actual speed command advertised to car controllers.
+            for (expected in listOf(1.25f, 1.5f, 2.0f, 0.75f, 1.0f)) {
+                val result = browser.sendCustomCommand(
+                    SessionCommand(SessionKeys.CMD_CYCLE_PODCAST_SPEED, Bundle.EMPTY), Bundle.EMPTY,
+                ).await()
+                assertEquals(SessionResult.RESULT_SUCCESS, result.resultCode)
+                withTimeout(3_000) {
+                    while (kotlin.math.abs(browser.playbackParameters.speed - expected) > 0.01f) delay(25)
+                }
+            }
+
             // 2. Seek to 12 seconds, change speed to 1.5x, pause so progress saves to Room.
             browser.setPlaybackSpeed(1.5f)
             browser.seekTo(12_000L)
@@ -1533,6 +1565,391 @@ class RadioSessionTest {
             awaitPlaying(browser)
             assertEquals(1.0f, browser.playbackParameters.speed, 0.01f)
             assertEquals(MediaIds.station(radioStation.id), browser.currentMediaItem?.mediaId)
+        }
+    }
+
+    @Test
+    fun podcastGetItemEpisodeAndBareIdPlaybackAndShowQueueNavigation() = withBrowser { browser ->
+        withServer { server ->
+            val audio = wav(seconds = 30)
+            val base = "http://127.0.0.1:${server.port}"
+            val rss = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+                  <channel>
+                    <title>Nipper Car Cast</title>
+                    <itunes:author>Nipper Host</itunes:author>
+                    <item>
+                      <guid>ep-1</guid>
+                      <title>Episode One</title>
+                      <enclosure url="$base/ep1.wav" type="audio/wav" length="${audio.size}" />
+                      <itunes:duration>30</itunes:duration>
+                    </item>
+                    <item>
+                      <guid>ep-2</guid>
+                      <title>Episode Two</title>
+                      <enclosure url="$base/ep2.wav" type="audio/wav" length="${audio.size}" />
+                      <itunes:duration>30</itunes:duration>
+                    </item>
+                    <item>
+                      <guid>ep-3</guid>
+                      <title>Episode Three</title>
+                      <enclosure url="$base/ep3.wav" type="audio/wav" length="${audio.size}" />
+                      <itunes:duration>30</itunes:duration>
+                    </item>
+                  </channel>
+                </rss>
+            """.trimIndent()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = when (request.path) {
+                    "/feed.xml" -> MockResponse().setHeader("Content-Type", "application/rss+xml").setBody(rss)
+                    else -> audioResponse(audio)
+                }
+            }
+            val feedUrl = "$base/feed.xml"
+            val feed = app.container.podcasts.followByRssUrl(feedUrl)
+            try {
+                val ep2 = feed.episodes[1]
+                app.container.podcasts.saveProgress(
+                    episode = PodcastEpisodePlayback(
+                        feedUrl = feed.canonicalFeedUrl,
+                        episodeId = ep2.episodeId,
+                        title = ep2.title,
+                        showTitle = feed.show.title,
+                        author = feed.show.author,
+                        audioUrl = ep2.audioUrl,
+                        artworkUrl = null,
+                        durationMs = 30_000L,
+                    ),
+                    positionMs = 12_000L,
+                    durationMs = 30_000L,
+                    completed = false,
+                )
+
+                val showId = MediaIds.podcastShow(feed.canonicalFeedUrl)
+                val showItem = browser.getItem(showId).await()
+                assertEquals(SessionResult.RESULT_SUCCESS, showItem.resultCode)
+                assertEquals(showId, showItem.value?.mediaId)
+
+                val ep2Id = MediaIds.podcastEpisode(feed.canonicalFeedUrl, ep2.episodeId)
+                val epItemResult = browser.getItem(ep2Id).await()
+                assertEquals(SessionResult.RESULT_SUCCESS, epItemResult.resultCode)
+                assertEquals(ep2Id, epItemResult.value?.mediaId)
+                val epExtras = requireNotNull(epItemResult.value?.mediaMetadata?.extras)
+                assertEquals(
+                    MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED,
+                    epExtras.getInt(MediaConstants.EXTRAS_KEY_COMPLETION_STATUS),
+                )
+                assertEquals(0.4, epExtras.getDouble(MediaConstants.EXTRAS_KEY_COMPLETION_PERCENTAGE), 0.05)
+
+                // Playing a bare podcast mediaId (without custom extras) resolves, resumes progress,
+                // and queues the show's cached episodes for Next/Previous navigation.
+                browser.setMediaItem(MediaItem.Builder().setMediaId(ep2Id).build())
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+                assertEquals(ep2Id, browser.currentMediaItem?.mediaId)
+                assertTrue("Expected resume near 12s, got ${browser.currentPosition}ms", browser.currentPosition >= 10_000L)
+                assertEquals(3, browser.mediaItemCount)
+                assertTrue(browser.hasNextMediaItem())
+                assertTrue(browser.hasPreviousMediaItem())
+                browser.seekToNextMediaItem()
+                val ep3Id = MediaIds.podcastEpisode(feed.canonicalFeedUrl, feed.episodes[2].episodeId)
+                withTimeout(5_000) { while (browser.currentMediaItem?.mediaId != ep3Id) delay(25) }
+                browser.seekToPreviousMediaItem()
+                withTimeout(5_000) { while (browser.currentMediaItem?.mediaId != ep2Id) delay(25) }
+            } finally {
+                app.container.podcasts.unfollow(feedUrl)
+            }
+        }
+    }
+
+    @Test
+    fun voiceFavoritePrecedenceBeatsPodcastAndSurpriseAliases() = withBrowser { browser ->
+        withServer { server ->
+            val audio = wav(seconds = 30)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = audioResponse(audio)
+            }
+            val base = "http://127.0.0.1:${server.port}"
+            val podRadio = station(server).copy(name = "Podcast Radio")
+            val podFm = station(server).copy(name = "Podcast FM")
+            val randomRadio = station(server).copy(name = "Random Radio")
+            val otherStation = station(server).copy(name = "KEXP 90.3 FM")
+            val episode = PodcastEpisodePlayback(
+                feedUrl = "$base/voice-pod.xml",
+                episodeId = "vp-${UUID.randomUUID().toString().take(6)}",
+                title = "Voice Resume Episode",
+                showTitle = "Voice Show",
+                audioUrl = "$base/vp.wav",
+                durationMs = 30_000L,
+            )
+            fun voiceItem(q: String) = MediaItem.Builder()
+                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(q).build())
+                .build()
+            try {
+                app.container.stations.setFavorite(podRadio, true)
+                app.container.stations.setFavorite(podFm, true)
+                app.container.stations.setFavorite(randomRadio, true)
+                app.container.stations.setFavorite(otherStation, true)
+                app.container.podcasts.saveProgress(episode, positionMs = 11_000L, durationMs = 30_000L, completed = false)
+
+                // Favorite named "Podcast Radio" must beat direct podcast resume alias.
+                browser.setMediaItem(voiceItem("Play Podcast Radio"))
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+                assertEquals(MediaIds.station(podRadio.id), browser.currentMediaItem?.mediaId)
+
+                // Favorite named "Podcast FM" resolves cleanly.
+                browser.setMediaItem(voiceItem("Play Podcast FM"))
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+                assertEquals(MediaIds.station(podFm.id), browser.currentMediaItem?.mediaId)
+
+                // Favorite named "Random Radio" must beat Surprise Me alias.
+                browser.setMediaItem(voiceItem("Play Random Radio"))
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+                assertEquals(MediaIds.station(randomRadio.id), browser.currentMediaItem?.mediaId)
+
+                // Explicit "Play my podcasts" resumes the in-progress podcast at saved progress.
+                browser.setMediaItem(voiceItem("Play my podcasts"))
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+                assertEquals(MediaIds.podcastEpisode(episode.feedUrl, episode.episodeId), browser.currentMediaItem?.mediaId)
+                assertTrue("Expected podcast resume near 11s, got ${browser.currentPosition}ms", browser.currentPosition >= 9_000L)
+
+                // Surprise Me via browse item and via custom command both play a station and switch.
+                browser.setMediaItem(MediaItem.Builder().setMediaId(MediaIds.SURPRISE_ME).build())
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+                val firstSurprise = requireNotNull(MediaIds.stationId(browser.currentMediaItem!!.mediaId))
+                val cmdResult = browser.sendCustomCommand(
+                    SessionCommand(SessionKeys.CMD_SURPRISE_ME, Bundle.EMPTY),
+                    Bundle.EMPTY,
+                ).await()
+                assertEquals(SessionResult.RESULT_SUCCESS, cmdResult.resultCode)
+                withTimeout(5_000) {
+                    while (MediaIds.stationId(browser.currentMediaItem?.mediaId.orEmpty()) == firstSurprise) delay(25)
+                }
+            } finally {
+                app.container.stations.setFavorite(podRadio, false)
+                app.container.stations.setFavorite(podFm, false)
+                app.container.stations.setFavorite(randomRadio, false)
+                app.container.stations.setFavorite(otherStation, false)
+            }
+        }
+    }
+
+    @Test
+    fun coldSteeringWheelPlayResumesMoreRecentPodcastOverOlderRadio() = withBrowser { browser ->
+        withServer { server ->
+            val audio = wav(seconds = 30)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = audioResponse(audio)
+            }
+            val originalCarPrefs = app.container.preferences.carPrefs.first()
+            val radioStation = station(server).copy(name = "Older Radio")
+            val base = "http://127.0.0.1:${server.port}"
+            val episode = PodcastEpisodePlayback(
+                feedUrl = "$base/cold-resume.xml",
+                episodeId = "cr-${UUID.randomUUID().toString().take(6)}",
+                title = "Newer Podcast Episode",
+                showTitle = "Resume Show",
+                audioUrl = "$base/cr.wav",
+                durationMs = 30_000L,
+            )
+            try {
+                app.container.preferences.setWheelStart(WheelStart.LastStation)
+                app.container.stations.recordPlayed(radioStation)
+                delay(50)
+                app.container.podcasts.saveProgress(episode, positionMs = 12_000L, durationMs = 30_000L, completed = false)
+
+                val epId = MediaIds.podcastEpisode(episode.feedUrl, episode.episodeId)
+                val recent = browser.getChildren(MediaIds.RECENT_ROOT, 0, 1, null).await().value.orEmpty()
+                assertEquals(listOf(epId), recent.map { it.mediaId })
+
+                browser.pause()
+                browser.clearMediaItems()
+                withTimeout(5_000) { while (browser.currentMediaItem != null) delay(20) }
+
+                browser.play()
+                awaitPlaying(browser)
+                assertEquals(epId, browser.currentMediaItem?.mediaId)
+                assertTrue("Expected cold resume near 12s, got ${browser.currentPosition}ms", browser.currentPosition >= 10_000L)
+            } finally {
+                app.container.preferences.setWheelStart(originalCarPrefs.wheelStart)
+            }
+        }
+    }
+
+    @Test
+    fun exploreGroupOrderGridStyleAndColdPodcastErrorIo() = withBrowser { browser ->
+        withServer { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500)
+            }
+            val rootChildren = browser.getChildren(MediaIds.ROOT, 0, 10, null).await().value.orEmpty()
+            val explore = rootChildren.first { it.mediaId == MediaIds.BROWSE }
+            assertEquals(
+                MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+                explore.mediaMetadata.extras?.getInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE),
+            )
+            val exploreChildren = browser.getChildren(MediaIds.BROWSE, 0, 60, null).await().value.orEmpty()
+            val groupOrder = exploreChildren
+                .mapNotNull { it.mediaMetadata.extras?.getString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE) }
+                .distinct()
+            assertEquals(listOf("Quick Play", "Browse by Mood", "Countries", "More"), groupOrder)
+
+            val surprise = exploreChildren.first { it.mediaId == MediaIds.SURPRISE_ME }
+            assertEquals(
+                MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+                surprise.mediaMetadata.extras?.getInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM),
+            )
+            // Colored gradient mood & country tiles must not carry CATEGORY_GRID_ITEM (which is for tintable glyphs).
+            assertTrue(
+                exploreChildren.none {
+                    it.mediaMetadata.extras?.getInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE) ==
+                        MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_CATEGORY_GRID_ITEM ||
+                        it.mediaMetadata.extras?.getInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM) ==
+                        MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_CATEGORY_GRID_ITEM
+                },
+            )
+
+            // Cold RSS fetch failure returns ERROR_IO instead of falsely reporting an empty show.
+            val failingShow = MediaIds.podcastShow("http://127.0.0.1:${server.port}/broken-feed.xml")
+            val result = browser.getChildren(failingShow, 0, 20, null).await()
+            assertEquals(SessionError.ERROR_IO, result.resultCode)
+        }
+    }
+
+    @Test
+    fun carSearchGroupsStationsAndPodcastsWithConsistentPagingAndLiveChildCounts() = withServerBlocking { server ->
+        val audio = wav(seconds = 30)
+        val uniqueToken = "Zqx${UUID.randomUUID().toString().take(6)}"
+        val feedUrl = "http://127.0.0.1:${server.port}/search-show-$uniqueToken.xml"
+        val rssXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"><channel>
+              <title>$uniqueToken Podcast Show</title>
+              <description>Search test show</description>
+              <item>
+                <guid isPermaLink="false">se-1</guid>
+                <title>$uniqueToken Episode One</title>
+                <enclosure url="http://127.0.0.1:${server.port}/se1.wav" type="audio/wav" length="${audio.size}" />
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = when (request.path) {
+                "/search-show-$uniqueToken.xml" -> MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/rss+xml")
+                    .setBody(rssXml)
+                else -> audioResponse(audio)
+            }
+        }
+        val fav1 = station(server).copy(name = "$uniqueToken Alpha FM")
+        val fav2 = station(server).copy(name = "$uniqueToken Beta FM")
+        val searchCounts = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Int>>()
+        val childUpdates = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Int>>()
+        val listener = object : MediaBrowser.Listener {
+            override fun onSearchResultChanged(
+                browser: MediaBrowser,
+                query: String,
+                itemCount: Int,
+                params: androidx.media3.session.MediaLibraryService.LibraryParams?,
+            ) {
+                searchCounts += query to itemCount
+            }
+
+            override fun onChildrenChanged(
+                browser: MediaBrowser,
+                parentId: String,
+                itemCount: Int,
+                params: androidx.media3.session.MediaLibraryService.LibraryParams?,
+            ) {
+                childUpdates += parentId to itemCount
+            }
+        }
+        withBrowserSuspend(listener) { browser ->
+            try {
+                // Subscribe to Home, Library, and Podcasts so notifyChildrenChanged fires.
+                assertEquals(SessionResult.RESULT_SUCCESS, browser.subscribe(MediaIds.PRESETS, null).await().resultCode)
+                assertEquals(SessionResult.RESULT_SUCCESS, browser.subscribe(MediaIds.PLAYLISTS, null).await().resultCode)
+                assertEquals(SessionResult.RESULT_SUCCESS, browser.subscribe(MediaIds.PODCASTS, null).await().resultCode)
+
+                app.container.stations.setFavorite(fav1, true)
+                app.container.stations.setFavorite(fav2, true)
+                app.container.podcasts.followByRssUrl(feedUrl)
+
+                // Wait for live update notifications with non-zero counts (even with 0 car presets,
+                // Home falls back to favorites so itemCount must be > 0).
+                withTimeout(5_000) {
+                    while (
+                        childUpdates.none { it.first == MediaIds.PRESETS && it.second >= 2 } ||
+                        childUpdates.none { it.first == MediaIds.PLAYLISTS && it.second >= 1 } ||
+                        childUpdates.none { it.first == MediaIds.PODCASTS && it.second >= 1 }
+                    ) {
+                        delay(25)
+                    }
+                }
+
+                // Search returns both grouped Stations and Podcasts; count matches total across pages.
+                val searchRes = browser.search(uniqueToken, null).await()
+                assertEquals(SessionResult.RESULT_SUCCESS, searchRes.resultCode)
+                withTimeout(5_000) { while (searchCounts.none { it.first == uniqueToken }) delay(25) }
+                val reportedCount = searchCounts.last { it.first == uniqueToken }.second
+                assertTrue("Expected >= 3 results (2 stations + 1 podcast), got $reportedCount", reportedCount >= 3)
+
+                val page0 = browser.getSearchResult(uniqueToken, 0, 2, null).await().value.orEmpty()
+                val page1 = browser.getSearchResult(uniqueToken, 1, 2, null).await().value.orEmpty()
+                val all = page0 + page1
+                assertEquals(reportedCount, all.size)
+                assertTrue(
+                    "Expected Stations group",
+                    all.any {
+                        it.mediaId == MediaIds.station(fav1.id) &&
+                            it.mediaMetadata.extras?.getString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE) == "Stations"
+                    },
+                )
+                assertTrue(
+                    "Expected Podcasts group",
+                    all.any {
+                        it.mediaId == MediaIds.podcastShow(feedUrl) &&
+                            it.mediaMetadata.extras?.getString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE) == "Podcasts"
+                    },
+                )
+            } finally {
+                app.container.stations.setFavorite(fav1, false)
+                app.container.stations.setFavorite(fav2, false)
+                app.container.podcasts.unfollow(feedUrl)
+            }
+        }
+    }
+
+    private fun withServerBlocking(test: suspend (MockWebServer) -> Unit) = runBlocking {
+        withServer(test)
+    }
+
+    private suspend fun withBrowserSuspend(
+        listener: MediaBrowser.Listener = object : MediaBrowser.Listener {},
+        test: suspend (MediaBrowser) -> Unit,
+    ) = withContext(Dispatchers.Main) {
+        val browser = MediaBrowser.Builder(app, token).setListener(listener).buildAsync().await()
+        try {
+            browser.pause()
+            browser.clearMediaItems()
+            test(browser)
+        } finally {
+            browser.pause()
+            browser.clearMediaItems()
+            browser.release()
         }
     }
 

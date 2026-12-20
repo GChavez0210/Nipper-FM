@@ -65,6 +65,8 @@ object SleepSoundCatalog {
         "sleep_campfire" -> R.raw.sleep_campfire
         "sleep_night" -> R.raw.sleep_night
         "sleep_fan" -> R.raw.sleep_fan
+        "sleep_forest" -> R.raw.sleep_forest
+        "sleep_river" -> R.raw.sleep_river
         "sleep_white_noise" -> R.raw.sleep_white_noise
         "sleep_pink_noise" -> R.raw.sleep_pink_noise
         "sleep_brown_noise" -> R.raw.sleep_brown_noise

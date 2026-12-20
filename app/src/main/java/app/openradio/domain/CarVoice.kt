@@ -123,19 +123,41 @@ object CountryNames {
             ?.ifBlank { null } ?: code.uppercase(Locale.ROOT)
 }
 
+/** Direct hands-free actions recognized from spoken requests. */
+enum class VoiceAction { None, SurpriseMe, ResumePodcast }
+
 /**
  * What a spoken request asks for. Exactly one shape applies:
- * a named station ([stationQuery]), a genre/mood ([tag]), and/or a country ([countryCode]).
+ * a direct [action] (Surprise Me / Resume Podcast), a named station ([stationQuery]),
+ * a genre/mood ([tag]), and/or a country ([countryCode]).
  */
-data class VoiceIntent(val stationQuery: String?, val tag: String?, val countryCode: String?) {
-    val isCategory: Boolean get() = stationQuery == null && (tag != null || countryCode != null)
+data class VoiceIntent(
+    val stationQuery: String?,
+    val tag: String?,
+    val countryCode: String?,
+    val action: VoiceAction = VoiceAction.None,
+) {
+    val isCategory: Boolean get() = action == VoiceAction.None && stationQuery == null && (tag != null || countryCode != null)
 }
 
 object VoiceRequestParser {
     private val place = Regex("^(.*?)\\s+(?:in|from)\\s+(.+)$")
+    private val surprisePhrases = setOf(
+        "surprise me", "surprise", "something random", "random", "random station", "random radio", "anything",
+    )
+    private val podcastPhrases = setOf(
+        "podcast", "podcasts", "my podcast", "my podcasts", "resume podcast", "continue podcast", "last podcast",
+    )
 
     fun parse(raw: String, resolveCountry: (String) -> String? = CountryNames::resolve): VoiceIntent {
-        var rest = VoiceMatch.cleanQuery(raw)
+        val cleaned = VoiceMatch.cleanQuery(raw)
+        if (cleaned in surprisePhrases) {
+            return VoiceIntent(null, null, null, VoiceAction.SurpriseMe)
+        }
+        if (cleaned in podcastPhrases) {
+            return VoiceIntent(null, null, null, VoiceAction.ResumePodcast)
+        }
+        var rest = cleaned
         var country: String? = null
         place.find(rest)?.let { m ->
             resolveCountry(m.groupValues[2])?.let { code ->
@@ -151,5 +173,50 @@ object VoiceRequestParser {
             core.isEmpty() && country != null -> VoiceIntent(null, null, country)
             else -> VoiceIntent(rest.ifEmpty { null }, null, country)
         }
+    }
+}
+
+/**
+ * Bounded TTL cache for car search snapshots so `onSearch` and paginated `onGetSearchResult`
+ * reuse one result list without duplicate directory requests or count/page drift.
+ */
+class CarSearchCache<T>(
+    private val maxEntries: Int = 16,
+    private val ttlMs: Long = 60_000L,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private data class Entry<T>(val items: List<T>, val savedAtMs: Long)
+
+    private val lock = Any()
+    private val entries = object : LinkedHashMap<String, Entry<T>>(maxEntries + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry<T>>?): Boolean =
+            size > maxEntries
+    }
+
+    private fun key(query: String): String = query.trim().lowercase(Locale.ROOT)
+
+    fun put(query: String, items: List<T>) {
+        val k = key(query)
+        val now = clock()
+        synchronized(lock) {
+            entries[k] = Entry(items.toList(), now)
+        }
+    }
+
+    fun get(query: String): List<T>? {
+        val k = key(query)
+        val now = clock()
+        synchronized(lock) {
+            val entry = entries[k] ?: return null
+            if (now - entry.savedAtMs > ttlMs) {
+                entries.remove(k)
+                return null
+            }
+            return entry.items
+        }
+    }
+
+    fun invalidateAll() {
+        synchronized(lock) { entries.clear() }
     }
 }

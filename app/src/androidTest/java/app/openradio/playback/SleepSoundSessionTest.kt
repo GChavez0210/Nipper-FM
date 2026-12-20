@@ -1,6 +1,7 @@
 package app.openradio.playback
 
 import android.content.ComponentName
+import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
@@ -43,9 +44,41 @@ class SleepSoundSessionTest {
     @Test
     fun catalogLoadsFromBundledAssetsAndResolvesAllRawIds() {
         val sounds = SleepSoundCatalog.load(context).getOrThrow()
-        assertEquals(10, sounds.size)
+        assertEquals(12, sounds.size)
         sounds.forEach { sound ->
             assertTrue("Missing raw res for ${sound.id}", SleepSoundCatalog.rawResId(sound.res) != 0)
+        }
+    }
+
+    @Test
+    fun playsAllBundledLoops() = withController { controller ->
+        val sounds = SleepSoundCatalog.load(context).getOrThrow()
+        assertEquals(12, sounds.size)
+        for (sound in sounds) {
+            val raw = SleepSoundCatalog.rawResId(sound.res)
+            withContext(Dispatchers.Main) {
+                controller.setMediaItem(mediaItem(sound.id, sound.title, raw))
+                controller.prepare()
+                controller.play()
+            }
+            awaitCondition {
+                controller.currentMediaItem?.mediaId == sound.id &&
+                    controller.isPlaying && controller.currentPosition > 100L
+            }
+            val endMs = withContext(Dispatchers.Main) {
+                assertEquals(1, controller.mediaItemCount)
+                assertEquals(Player.REPEAT_MODE_ONE, controller.repeatMode)
+                controller.duration.also {
+                    assertTrue("Invalid duration for ${sound.id}", it > 1_100L)
+                    controller.seekTo(it - 1_000L)
+                }
+            }
+            // Jump near the end to exercise the real end-of-item wrap with each resource.
+            awaitCondition { controller.currentPosition >= endMs - 1_050L }
+            awaitCondition {
+                controller.currentMediaItem?.mediaId == sound.id &&
+                    controller.isPlaying && controller.currentPosition < 800L
+            }
         }
     }
 
@@ -164,6 +197,33 @@ class SleepSoundSessionTest {
             assertEquals(0L, controller.sessionExtras.getLong(SessionKeys.EXTRA_SLEEP_ENDS_AT, -1L))
         }
         awaitCondition { !sleepNotificationShown() }
+    }
+
+    /** Opt-in host capture, using deterministic fixtures from tools/probe_sleep_output.py. */
+    @Test
+    fun renderLoopDiagnostic() = withController { controller ->
+        val mode = InstrumentationRegistry.getArguments().getString("sleepDiagnostic")
+        org.junit.Assume.assumeTrue("Run via the host capture script", mode != null)
+        require(mode in setOf("reference", "wav", "opus", "opus-aligned"))
+        val extension = if (mode == "opus" || mode == "opus-aligned") "ogg" else "wav"
+        val fixture = context.cacheDir.resolve("sleep-diagnostic.$extension")
+        assertTrue("Diagnostic fixture was not staged by the host", fixture.isFile)
+        try {
+            withContext(Dispatchers.Main) {
+                controller.repeatMode = if (mode == "reference") Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+                controller.setMediaItem(MediaItem.fromUri(Uri.fromFile(fixture)))
+                controller.prepare()
+                controller.play()
+            }
+            awaitCondition { controller.isPlaying }
+            delay(35_000L)
+            withContext(Dispatchers.Main) { assertTrue(controller.isPlaying) }
+        } finally {
+            withContext(Dispatchers.Main) {
+                controller.stop()
+                controller.repeatMode = Player.REPEAT_MODE_ONE
+            }
+        }
     }
 
     private fun sleepNotificationShown(): Boolean =

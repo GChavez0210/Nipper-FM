@@ -1,6 +1,10 @@
 package app.openradio.domain
 
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -11,13 +15,15 @@ class SleepSoundCatalogTest {
     private fun assetFile(): File = File("src/main/assets/${SleepSoundCatalog.ASSET_NAME}")
 
     @Test
-    fun manifestContainsTenUniqueValidCc0SoundsWithinSizeBudget() {
+    fun manifestContainsTwelveUniqueValidCc0SoundsWithinSizeBudget() {
         val file = assetFile()
         assertTrue("Missing ${file.absolutePath}", file.isFile)
-        val sounds = SleepSoundCatalog.parse(file.readText())
-        assertEquals(10, sounds.size)
-        assertEquals(10, sounds.map { it.id }.toSet().size)
-        assertEquals(10, sounds.map { it.res }.toSet().size)
+        val manifest = file.readText()
+        val version = Json.parseToJsonElement(manifest).jsonObject.getValue("version").jsonPrimitive.int
+        val sounds = SleepSoundCatalog.parse(manifest)
+        assertEquals(12, sounds.size)
+        assertEquals(12, sounds.map { it.id }.toSet().size)
+        assertEquals(12, sounds.map { it.res }.toSet().size)
 
         var totalBytes = 0L
         for (sound in sounds) {
@@ -33,7 +39,13 @@ class SleepSoundCatalogTest {
             assertEquals("Byte mismatch for ${sound.id}", rawFile.length(), sound.bytes)
             totalBytes += rawFile.length()
         }
-        assertTrue("Total bundle $totalBytes exceeds 2.5 MB budget", totalBytes <= 2_500_000L)
+        val budget = when (version) {
+            1 -> 2_500_000L
+            2 -> 5_750_000L // Full replacement: longer source takes, native stereo where available.
+            3 -> 6_000_000L // Adds forest and river without inflating short source loops.
+            else -> error("No sleep bundle size budget for catalog version $version")
+        }
+        assertTrue("Total bundle $totalBytes exceeds v$version ceiling $budget bytes", totalBytes <= budget)
     }
 
     @Test

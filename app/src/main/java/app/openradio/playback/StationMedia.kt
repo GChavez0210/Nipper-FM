@@ -17,10 +17,13 @@ object MediaIds {
     const val COUNTRIES = "countries"
     const val GENRES = "genres"
     const val PLAYLISTS = "playlists"
+    const val PODCASTS = "podcasts"
     const val BROWSE = "browse"
     const val ALL_FAVORITES = "playlist_all"
+    const val SURPRISE_ME = "action:surprise"
     private const val STATION_PREFIX = "station:"
     private const val PODCAST_PREFIX = "podcast:"
+    private const val PODCAST_SHOW_PREFIX = "podcast_show:"
     private const val PLAYLIST_PREFIX = "playlist:"
     private const val SOURCE_SEPARATOR = '|'
     private const val COUNTRY_PREFIX = "country:"
@@ -36,12 +39,40 @@ object MediaIds {
         mediaId.takeIf { it.startsWith(STATION_PREFIX) }?.substringAfter(SOURCE_SEPARATOR, "")?.takeIf { it.isNotEmpty() }
 
     fun isPodcast(mediaId: String?): Boolean = mediaId?.startsWith(PODCAST_PREFIX) == true
+    fun isSurpriseMe(mediaId: String?): Boolean = mediaId == SURPRISE_ME
 
     fun podcastEpisode(feedUrl: String, episodeId: String): String {
         val enc = Base64.getUrlEncoder().withoutPadding()
         val f = enc.encodeToString(feedUrl.toByteArray(Charsets.UTF_8))
         val e = enc.encodeToString(episodeId.toByteArray(Charsets.UTF_8))
         return "$PODCAST_PREFIX$f.$e"
+    }
+
+    fun podcastEpisodeKey(mediaId: String): Pair<String, String>? {
+        if (!mediaId.startsWith(PODCAST_PREFIX)) return null
+        val body = mediaId.removePrefix(PODCAST_PREFIX)
+        val dot = body.indexOf('.')
+        if (dot <= 0 || dot >= body.lastIndex) return null
+        val feedUrl = runCatching {
+            String(Base64.getUrlDecoder().decode(body.substring(0, dot)), Charsets.UTF_8)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        val episodeId = runCatching {
+            String(Base64.getUrlDecoder().decode(body.substring(dot + 1)), Charsets.UTF_8)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        return feedUrl to episodeId
+    }
+
+    fun podcastShow(feedUrl: String): String {
+        val enc = Base64.getUrlEncoder().withoutPadding()
+        return PODCAST_SHOW_PREFIX + enc.encodeToString(feedUrl.toByteArray(Charsets.UTF_8))
+    }
+
+    fun podcastShowFeedUrl(mediaId: String): String? {
+        if (!mediaId.startsWith(PODCAST_SHOW_PREFIX)) return null
+        val raw = mediaId.removePrefix(PODCAST_SHOW_PREFIX)
+        return runCatching {
+            String(Base64.getUrlDecoder().decode(raw), Charsets.UTF_8)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
     fun country(code: String) = COUNTRY_PREFIX + code.uppercase()
@@ -72,6 +103,8 @@ object SessionKeys {
     const val CMD_TIMESHIFT_SEEK_FORWARD = "app.openradio.TIMESHIFT_SEEK_FORWARD"
     const val CMD_TIMESHIFT_SEEK_FRACTION = "app.openradio.TIMESHIFT_SEEK_FRACTION"
     const val CMD_TIMESHIFT_GO_LIVE = "app.openradio.TIMESHIFT_GO_LIVE"
+    const val CMD_SURPRISE_ME = "app.openradio.SURPRISE_ME"
+    const val CMD_CYCLE_PODCAST_SPEED = "app.openradio.CYCLE_PODCAST_SPEED"
     const val CMD_DISCONNECT_CAST = "app.openradio.DISCONNECT_CAST"
     const val CMD_PLAY_ON_PHONE = "app.openradio.PLAY_ON_PHONE"
     const val CMD_CLEAR_CAST_ERROR = "app.openradio.CLEAR_CAST_ERROR"
@@ -115,6 +148,26 @@ object SessionKeys {
     const val EXTRA_CAST_ERROR_CAN_TRY_ALT = "cast_error_can_try_alt"
 }
 
+/** Standard Android Auto browse / completion extras (androidx.media.utils.MediaConstants values). */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal object CarMediaExtras {
+    const val CONTENT_STYLE_SUPPORTED = "android.media.browse.CONTENT_STYLE_SUPPORTED"
+    const val SEARCH_SUPPORTED = "android.media.browse.SEARCH_SUPPORTED"
+    const val CONTENT_STYLE_PLAYABLE_HINT = androidx.media3.session.MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE
+    const val CONTENT_STYLE_BROWSABLE_HINT = androidx.media3.session.MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE
+    const val CONTENT_STYLE_SINGLE_ITEM_HINT = androidx.media3.session.MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM
+    const val CONTENT_STYLE_GROUP_TITLE_HINT = androidx.media3.session.MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE
+    const val CONTENT_STYLE_LIST_ITEM = androidx.media3.session.MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM
+    const val CONTENT_STYLE_GRID_ITEM = androidx.media3.session.MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+    const val CONTENT_STYLE_CATEGORY_GRID_ITEM = androidx.media3.session.MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_CATEGORY_GRID_ITEM
+
+    const val COMPLETION_STATUS = androidx.media3.session.MediaConstants.EXTRAS_KEY_COMPLETION_STATUS
+    const val COMPLETION_PERCENTAGE = androidx.media3.session.MediaConstants.EXTRAS_KEY_COMPLETION_PERCENTAGE
+    const val COMPLETION_NOT_PLAYED = androidx.media3.session.MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_NOT_PLAYED
+    const val COMPLETION_PARTIALLY_PLAYED = androidx.media3.session.MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED
+    const val COMPLETION_FULLY_PLAYED = androidx.media3.session.MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_FULLY_PLAYED
+}
+
 private const val X_URL = "x_stream_url"
 private const val X_COUNTRY = "x_country"
 private const val X_CC = "x_cc"
@@ -138,7 +191,11 @@ private const val X_POD_ARTWORK = "x_pod_artwork"
 private const val X_POD_DURATION = "x_pod_duration"
 
 /** Builds a media item. [playable] adds the stream URI so a player can load it; browse items omit it. */
-fun Station.toMediaItem(playable: Boolean, sourceFolder: String? = null): MediaItem {
+fun Station.toMediaItem(
+    playable: Boolean,
+    sourceFolder: String? = null,
+    groupTitle: String? = null,
+): MediaItem {
     val extras = Bundle().apply {
         putString(X_URL, streamUrl)
         putString(X_COUNTRY, country)
@@ -153,13 +210,24 @@ fun Station.toMediaItem(playable: Boolean, sourceFolder: String? = null): MediaI
         putString(X_CUSTOM_LOGO, customLogoUrl)
         latitude?.let { putDouble(X_LAT, it) }
         longitude?.let { putDouble(X_LON, it) }
+        if (!groupTitle.isNullOrBlank()) {
+            putString(CarMediaExtras.CONTENT_STYLE_GROUP_TITLE_HINT, groupTitle)
+        }
     }
+    val subtitleText = buildList {
+        val loc = location
+        if (loc.isNotEmpty()) add(loc)
+        val firstTag = tags.firstOrNull { it.isNotBlank() }
+        if (firstTag != null && !loc.equals(firstTag, ignoreCase = true)) {
+            add(firstTag.replaceFirstChar { it.uppercase() })
+        }
+    }.joinToString(" · ").ifEmpty { null }
     val metadata = MediaMetadata.Builder()
         // Playable items leave title unset so in-stream ICY track titles can populate it;
         // displayTitle and station keep the station name for notifications, car and UI.
         .apply { if (!playable) setTitle(name) }
         .setDisplayTitle(name)
-        .setSubtitle(location.ifEmpty { null })
+        .setSubtitle(subtitleText)
         .setStation(name)
         .setArtworkUri(ArtworkContentProvider.toExternalArtworkUri(effectiveLogoUrl))
         .setIsPlayable(true)
@@ -168,7 +236,8 @@ fun Station.toMediaItem(playable: Boolean, sourceFolder: String? = null): MediaI
         .setExtras(extras)
         .build()
     val builder = MediaItem.Builder()
-        .setMediaId(sourceFolder?.let { MediaIds.stationIn(id, it) } ?: MediaIds.station(id)).setMediaMetadata(metadata)
+        .setMediaId(sourceFolder?.let { MediaIds.stationIn(id, it) } ?: MediaIds.station(id))
+        .setMediaMetadata(metadata)
     if (playable) {
         builder.setUri(streamUrl)
         if (isHls || streamUrl.contains(".m3u8", ignoreCase = true)) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -207,8 +276,14 @@ fun MediaItem.toStation(): Station? {
     )
 }
 
-/** Builds a Media3 [MediaItem] for streaming, seeking, and resuming a podcast episode. */
-fun PodcastEpisodePlayback.toMediaItem(playable: Boolean = true): MediaItem {
+/** Builds a Media3 [MediaItem] for streaming, seeking, resuming, or browsing a podcast episode. */
+fun PodcastEpisodePlayback.toMediaItem(
+    playable: Boolean = true,
+    groupTitle: String? = null,
+    subtitleOverride: String? = null,
+    progressFraction: Float? = null,
+    completed: Boolean = false,
+): MediaItem {
     val extras = Bundle().apply {
         putString(X_POD_FEED, feedUrl)
         putString(X_POD_EP_ID, episodeId)
@@ -217,13 +292,29 @@ fun PodcastEpisodePlayback.toMediaItem(playable: Boolean = true): MediaItem {
         putString(X_POD_AUDIO, audioUrl)
         putString(X_POD_ARTWORK, artworkUrl)
         putLong(X_POD_DURATION, durationMs)
+        if (!groupTitle.isNullOrBlank()) {
+            putString(CarMediaExtras.CONTENT_STYLE_GROUP_TITLE_HINT, groupTitle)
+        }
+        when {
+            completed -> {
+                putInt(CarMediaExtras.COMPLETION_STATUS, CarMediaExtras.COMPLETION_FULLY_PLAYED)
+                putDouble(CarMediaExtras.COMPLETION_PERCENTAGE, 1.0)
+            }
+            progressFraction != null && progressFraction > 0.01f -> {
+                putInt(CarMediaExtras.COMPLETION_STATUS, CarMediaExtras.COMPLETION_PARTIALLY_PLAYED)
+                putDouble(CarMediaExtras.COMPLETION_PERCENTAGE, progressFraction.toDouble().coerceIn(0.0, 1.0))
+            }
+            else -> {
+                putInt(CarMediaExtras.COMPLETION_STATUS, CarMediaExtras.COMPLETION_NOT_PLAYED)
+            }
+        }
     }
     val metadata = MediaMetadata.Builder()
         .setTitle(title)
         .setDisplayTitle(title)
         .setArtist(author ?: showTitle)
         .setAlbumTitle(showTitle)
-        .setSubtitle(showTitle)
+        .setSubtitle(subtitleOverride ?: showTitle)
         .setArtworkUri(ArtworkContentProvider.toExternalArtworkUri(artworkUrl))
         .setIsPlayable(true)
         .setIsBrowsable(false)
