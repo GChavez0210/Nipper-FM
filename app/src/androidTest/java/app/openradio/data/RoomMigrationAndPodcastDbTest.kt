@@ -482,4 +482,172 @@ class RoomMigrationAndPodcastDbTest {
             cacheDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun migration6To7PreservesRealV6DataAndAddsFavoriteOrderColumn() = runBlocking {
+        val dbName = "mig6to7_${UUID.randomUUID()}.db"
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        if (dbFile.exists()) dbFile.delete()
+
+        val raw = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        try {
+            raw.execSQL(
+                """
+                CREATE TABLE stations (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    streamUrl TEXT NOT NULL,
+                    faviconUrl TEXT,
+                    country TEXT,
+                    countryCode TEXT,
+                    state TEXT,
+                    tags TEXT NOT NULL,
+                    codec TEXT,
+                    bitrate INTEGER NOT NULL,
+                    isHls INTEGER NOT NULL,
+                    isFavorite INTEGER NOT NULL,
+                    favoritedAt INTEGER,
+                    pinnedOrder INTEGER,
+                    lastPlayedAt INTEGER,
+                    groupName TEXT,
+                    isCustom INTEGER NOT NULL DEFAULT 0,
+                    latitude REAL,
+                    longitude REAL,
+                    failedLastAttempt INTEGER NOT NULL DEFAULT 0,
+                    volumeTrimDb INTEGER NOT NULL DEFAULT 0,
+                    customLogoUrl TEXT
+                )
+                """.trimIndent(),
+            )
+            raw.execSQL("CREATE TABLE favorite_groups (name TEXT NOT NULL PRIMARY KEY, createdAt INTEGER NOT NULL)")
+            raw.execSQL(
+                """
+                CREATE TABLE station_groups (
+                    stationId TEXT NOT NULL,
+                    groupName TEXT NOT NULL,
+                    addedAt INTEGER NOT NULL,
+                    PRIMARY KEY(stationId, groupName)
+                )
+                """.trimIndent(),
+            )
+            raw.execSQL("CREATE INDEX index_station_groups_groupName ON station_groups(groupName)")
+            raw.execSQL(
+                """
+                CREATE TABLE on_air_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    stationId TEXT NOT NULL,
+                    stationName TEXT NOT NULL,
+                    trackTitle TEXT NOT NULL,
+                    timestampMs INTEGER NOT NULL,
+                    isBookmarked INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent(),
+            )
+            raw.execSQL(
+                """
+                CREATE TABLE stream_health (
+                    stationId TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    lastSuccessAt INTEGER,
+                    lastFailureAt INTEGER,
+                    failureCount INTEGER NOT NULL,
+                    PRIMARY KEY(stationId, url)
+                )
+                """.trimIndent(),
+            )
+            raw.execSQL(
+                """
+                CREATE TABLE podcast_shows (
+                    feedUrl TEXT NOT NULL PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    author TEXT,
+                    description TEXT,
+                    artworkUrl TEXT,
+                    websiteUrl TEXT,
+                    followedAt INTEGER NOT NULL,
+                    lastRefreshedAt INTEGER
+                )
+                """.trimIndent(),
+            )
+            raw.execSQL(
+                """
+                CREATE TABLE podcast_feed_aliases (
+                    aliasKey TEXT NOT NULL PRIMARY KEY,
+                    canonicalFeedUrl TEXT NOT NULL
+                )
+                """.trimIndent(),
+            )
+            raw.execSQL("CREATE INDEX index_podcast_feed_aliases_canonicalFeedUrl ON podcast_feed_aliases(canonicalFeedUrl)")
+            raw.execSQL(
+                """
+                CREATE TABLE podcast_episode_progress (
+                    feedUrl TEXT NOT NULL,
+                    episodeId TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    showTitle TEXT NOT NULL,
+                    audioUrl TEXT NOT NULL,
+                    artworkUrl TEXT,
+                    positionMs INTEGER NOT NULL,
+                    durationMs INTEGER NOT NULL,
+                    completed INTEGER NOT NULL,
+                    lastPlayedAt INTEGER NOT NULL,
+                    PRIMARY KEY(feedUrl, episodeId)
+                )
+                """.trimIndent(),
+            )
+            raw.execSQL("CREATE INDEX index_podcast_episode_progress_lastPlayedAt ON podcast_episode_progress(lastPlayedAt)")
+
+            raw.execSQL("INSERT INTO favorite_groups VALUES ('Commute', 100), ('Chill', 101)")
+            raw.execSQL(
+                """
+                INSERT INTO stations VALUES (
+                    'st-a', 'Alpha FM', 'https://a.example/live', NULL, 'US', 'US', 'NY', 'jazz',
+                    'AAC', 128, 0, 1, 1000, 0, 2000, 'Commute', 0, NULL, NULL, 0, -2, 'https://a.example/logo.png'
+                )
+                """.trimIndent(),
+            )
+            raw.execSQL(
+                """
+                INSERT INTO stations VALUES (
+                    'st-b', 'Beta FM', 'https://b.example/live', NULL, 'UK', 'GB', 'London', 'rock',
+                    'MP3', 192, 0, 1, 1500, NULL, NULL, 'Chill', 1, NULL, NULL, 0, 0, NULL
+                )
+                """.trimIndent(),
+            )
+            raw.execSQL("INSERT INTO station_groups VALUES ('st-a', 'Commute', 100), ('st-a', 'Chill', 101), ('st-b', 'Chill', 102)")
+            raw.execSQL("INSERT INTO podcast_shows VALUES ('https://pod.example/rss', 'My Pod', 'Host', NULL, NULL, NULL, 500, 600)")
+            raw.execSQL("INSERT INTO podcast_episode_progress VALUES ('https://pod.example/rss', 'ep-1', 'Ep 1', 'My Pod', 'https://pod.example/1.mp3', NULL, 42000, 120000, 0, 700)")
+            raw.version = 6
+        } finally {
+            raw.close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .addMigrations(AppDatabase.MIGRATION_6_7)
+            .build()
+        try {
+            val repo = StationRepository(db, dummyDirectory)
+            val favs = repo.favoritesNow()
+            assertEquals(2, favs.size)
+            val a = favs.single { it.station.id == "st-a" }
+            val b = favs.single { it.station.id == "st-b" }
+            assertEquals("https://a.example/logo.png", a.station.customLogoUrl)
+            assertEquals(listOf("Commute", "Chill"), a.collections)
+            assertEquals(0, a.pinnedOrder)
+            assertNull(a.favoriteOrder)
+            assertNull(b.favoriteOrder)
+            assertEquals(-2, repo.volumeTrim("st-a"))
+            assertEquals(1, db.podcasts().observeFollowedShows().first().size)
+            assertEquals(42_000L, db.podcasts().getProgress("https://pod.example/rss", "ep-1")?.positionMs)
+
+            // Saving custom order works on the migrated v6->v7 database.
+            repo.saveFavoriteOrder(listOf("st-a", "st-b"))
+            assertEquals(0, repo.favoritesNow().single { it.station.id == "st-a" }.favoriteOrder)
+            assertEquals(1, repo.favoritesNow().single { it.station.id == "st-b" }.favoriteOrder)
+        } finally {
+            db.close()
+            dbFile.delete()
+        }
+    }
 }

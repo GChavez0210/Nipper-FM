@@ -190,6 +190,7 @@ class RadioService : MediaLibraryService() {
                 timeShiftProcessor.resetBuffer()
                 castError = null
             }
+            if (::sessionPlayer.isInitialized) sessionPlayer.refreshState()
             updateTimeShiftMode()
             publishExtras()
             updateWidget()
@@ -204,6 +205,7 @@ class RadioService : MediaLibraryService() {
             positionMs: Long,
             durationMs: Long,
         ) {
+            podcastProgressObserved = true
             lastPodcastPositionMs = positionMs
             lastPodcastDurationMs = durationMs
             persistCurrentPodcastProgress(episode, positionMs, durationMs, completed = null)
@@ -297,6 +299,7 @@ class RadioService : MediaLibraryService() {
     private lateinit var bitmapLoader: FallbackArtworkBitmapLoader
     private var currentPodcast: PodcastEpisodePlayback? = null
     private var podcastProgressJob: Job? = null
+    private var podcastProgressObserved = false
     private var lastPodcastPositionMs: Long = 0L
     private var lastPodcastDurationMs: Long = 0L
     private var lastPodcastFailureKind: FailureKind? = null
@@ -320,10 +323,36 @@ class RadioService : MediaLibraryService() {
          * so the service carries the cover to the session through [TrackInfoPlayer.Enrichment].
          */
         val embeddedArt: ByteArray? = null,
-    )
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is TrackPacket) return false
+            return mediaId == other.mediaId &&
+                title == other.title &&
+                artist == other.artist &&
+                streamArtUrl == other.streamArtUrl &&
+                hasEmbeddedArt == other.hasEmbeddedArt &&
+                preParsed == other.preParsed &&
+                embeddedArt.contentEquals(other.embeddedArt)
+        }
+
+        override fun hashCode(): Int {
+            var result = mediaId?.hashCode() ?: 0
+            result = 31 * result + (title?.hashCode() ?: 0)
+            result = 31 * result + (artist?.hashCode() ?: 0)
+            result = 31 * result + (streamArtUrl?.hashCode() ?: 0)
+            result = 31 * result + hasEmbeddedArt.hashCode()
+            result = 31 * result + preParsed.hashCode()
+            result = 31 * result + (embeddedArt?.contentHashCode() ?: 0)
+            return result
+        }
+    }
 
     private var latestTrackPacket: TrackPacket? = null
     private var trackPacketUpdated = false
+    private var carQueuePreloaded = false
+    private var preloadCarQueueJob: Job? = null
+    private var idleSkipJob: Job? = null
     private lateinit var reconnect: ReconnectController
     private lateinit var sleepTimer: SleepTimer
     private val audioFx = AudioFxController()
@@ -612,8 +641,10 @@ class RadioService : MediaLibraryService() {
         scope.launch {
             prefsRepo.carPrefs.collect { prefs ->
                 val layoutChanged = prefs.tiles != carPrefs.tiles
+                val wheelStartChanged = prefs.wheelStart != carPrefs.wheelStart
                 carPrefs = prefs
                 if (layoutChanged) notifyCarPlaylistsChanged(root = true)
+                if (wheelStartChanged) refreshPreloadedCarQueue()
             }
         }
 
@@ -622,6 +653,7 @@ class RadioService : MediaLibraryService() {
             prefsRepo.favoritesPrefs.map { it.sort }.distinctUntilChanged().drop(1).collect {
                 notifyCarHomeChanged()
                 notifyCarPlaylistsChanged(root = false)
+                refreshPreloadedCarQueue()
             }
         }
 
@@ -631,6 +663,7 @@ class RadioService : MediaLibraryService() {
                 carSearchCache.invalidateAll()
                 notifyCarHomeChanged()
                 notifyCarPlaylistsChanged(root = false)
+                refreshPreloadedCarQueue()
                 updateWidget()
             }
         }
@@ -711,10 +744,12 @@ class RadioService : MediaLibraryService() {
         // The service scope is about to be cancelled; persist usage & podcast progress on their own.
         val io = CoroutineScope(Dispatchers.IO)
         flushUsage(io)
-        currentPodcast?.let { ep ->
-            val pos = activePlayer.currentPosition.coerceAtLeast(lastPodcastPositionMs)
-            val dur = activePlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: lastPodcastDurationMs
-            persistCurrentPodcastProgress(ep, pos, dur, completed = null, target = io)
+        if (podcastProgressObserved) {
+            currentPodcast?.let { ep ->
+                val pos = activePlayer.currentPosition.coerceAtLeast(lastPodcastPositionMs)
+                val dur = activePlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: lastPodcastDurationMs
+                persistCurrentPodcastProgress(ep, pos, dur, completed = null, target = io)
+            }
         }
         networkCallback?.let { getSystemService<ConnectivityManager>()?.unregisterNetworkCallback(it) }
         getSystemService<AudioManager>()?.unregisterAudioDeviceCallback(audioDeviceCallback)
@@ -819,16 +854,19 @@ class RadioService : MediaLibraryService() {
             val id = mediaItem?.mediaId
             // retryPlayback() or logo update replaces the item in place; that is not a station change.
             if (id == currentStationId) return
-            currentPodcast?.let { outgoing ->
-                persistCurrentPodcastProgress(
-                    episode = outgoing,
-                    positionMs = lastPodcastPositionMs,
-                    durationMs = lastPodcastDurationMs,
-                    completed = null,
-                )
+            if (podcastProgressObserved) {
+                currentPodcast?.let { outgoing ->
+                    persistCurrentPodcastProgress(
+                        episode = outgoing,
+                        positionMs = lastPodcastPositionMs,
+                        durationMs = lastPodcastDurationMs,
+                        completed = null,
+                    )
+                }
             }
             podcastProgressJob?.cancel()
             podcastProgressJob = null
+            podcastProgressObserved = false
             lastPodcastPositionMs = 0L
             lastPodcastDurationMs = 0L
             lastPodcastFailureKind = null
@@ -906,15 +944,20 @@ class RadioService : MediaLibraryService() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState != Player.STATE_IDLE) {
+                carQueuePreloaded = false
+            }
             if (playbackState == Player.STATE_READY) {
                 updateTimeShiftMode()
                 currentPodcast?.let {
+                    podcastProgressObserved = true
                     lastPodcastPositionMs = activePlayer.currentPosition.coerceAtLeast(0L)
                     val dur = activePlayer.duration
                     if (dur != C.TIME_UNSET && dur > 0L) lastPodcastDurationMs = dur
                 }
             } else if (playbackState == Player.STATE_ENDED) {
                 currentPodcast?.let { ep ->
+                    podcastProgressObserved = true
                     val dur = activePlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: lastPodcastDurationMs.coerceAtLeast(ep.durationMs)
                     lastPodcastPositionMs = dur
                     lastPodcastDurationMs = dur
@@ -932,6 +975,7 @@ class RadioService : MediaLibraryService() {
         ) {
             val ep = currentPodcast ?: return
             if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                podcastProgressObserved = true
                 lastPodcastPositionMs = newPosition.positionMs.coerceAtLeast(0L)
                 val dur = activePlayer.duration
                 if (dur != C.TIME_UNSET && dur > 0L) lastPodcastDurationMs = dur
@@ -948,15 +992,18 @@ class RadioService : MediaLibraryService() {
                 if (!isPlaying) {
                     podcastProgressJob?.cancel()
                     podcastProgressJob = null
-                    lastPodcastPositionMs = activePlayer.currentPosition.coerceAtLeast(0L)
-                    val dur = activePlayer.duration
-                    if (dur != C.TIME_UNSET && dur > 0L) lastPodcastDurationMs = dur
-                    persistCurrentPodcastProgress(podcast, lastPodcastPositionMs, lastPodcastDurationMs, completed = null)
+                    if (podcastProgressObserved) {
+                        lastPodcastPositionMs = activePlayer.currentPosition.coerceAtLeast(0L)
+                        val dur = activePlayer.duration
+                        if (dur != C.TIME_UNSET && dur > 0L) lastPodcastDurationMs = dur
+                        persistCurrentPodcastProgress(podcast, lastPodcastPositionMs, lastPodcastDurationMs, completed = null)
+                    }
                     flushUsage()
                     updateWidget()
                     return
                 }
                 if (enforceWifiOnly()) return
+                podcastProgressObserved = true
                 wifiOnlyBlocked = false
                 lastPodcastFailureKind = null
                 lastPodcastHttpStatus = null
@@ -1125,7 +1172,7 @@ class RadioService : MediaLibraryService() {
                     mediaId = mediaId,
                     title = effectiveTitle,
                     artist = effectiveArtist,
-                    streamArtUrl = prev?.streamArtUrl?.takeUnless { hasId3TitleFrame || hasApic },
+                    streamArtUrl = prev?.streamArtUrl?.takeUnless { hasId3TitleFrame || apicBytes != null },
                     hasEmbeddedArt = effectiveArt != null,
                     preParsed = !hasId3TitleFrame && prev?.preParsed == true,
                     embeddedArt = effectiveArt,
@@ -1147,10 +1194,12 @@ class RadioService : MediaLibraryService() {
                 if (podcast != null) {
                     podcastProgressJob?.cancel()
                     podcastProgressJob = null
-                    lastPodcastPositionMs = player.currentPosition.coerceAtLeast(0L)
-                    val dur = player.duration
-                    if (dur != C.TIME_UNSET && dur > 0L) lastPodcastDurationMs = dur
-                    persistCurrentPodcastProgress(podcast, lastPodcastPositionMs, lastPodcastDurationMs, completed = null)
+                    if (podcastProgressObserved) {
+                        lastPodcastPositionMs = player.currentPosition.coerceAtLeast(0L)
+                        val dur = player.duration
+                        if (dur != C.TIME_UNSET && dur > 0L) lastPodcastDurationMs = dur
+                        persistCurrentPodcastProgress(podcast, lastPodcastPositionMs, lastPodcastDurationMs, completed = null)
+                    }
                 } else {
                     reconnect.onUserPaused()
                 }
@@ -1158,6 +1207,7 @@ class RadioService : MediaLibraryService() {
                 return
             }
             if (enforceWifiOnly()) return
+            carQueuePreloaded = false
             wifiOnlyBlocked = false
             if (podcast != null) {
                 lastPodcastFailureKind = null
@@ -1505,7 +1555,7 @@ class RadioService : MediaLibraryService() {
             current.rawArtist == rawArtist &&
             current.track == track &&
             current.clearEmbeddedArtwork == clearEmbedded &&
-            current.embeddedArtwork === embeddedArt &&
+            current.embeddedArtwork.contentEquals(embeddedArt) &&
             enrichedStreamArtwork == streamArt
         ) return
         enrichedStreamArtwork = streamArt
@@ -1732,20 +1782,16 @@ class RadioService : MediaLibraryService() {
             buttons += CommandButton.Builder(if (fav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
                 .setDisplayName(if (fav) "Remove from favorites" else "Add to favorites")
                 .setSessionCommand(SessionCommand(SessionKeys.CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
-                .setSlots(CommandButton.SLOT_BACK, CommandButton.SLOT_OVERFLOW)
+                // Keep overflow slots so Media3's platform MediaSessionCompat never masks out
+                // ACTION_SKIP_TO_PREVIOUS / ACTION_SKIP_TO_NEXT for Android Auto or Bluetooth.
+                .setSlots(CommandButton.SLOT_OVERFLOW)
                 .build()
         }
         buttons += CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setCustomIconResId(sleepTimerIcon())
             .setDisplayName(sleepTimerLabel())
             .setSessionCommand(SessionCommand(SessionKeys.CMD_OPEN_SLEEP_TIMER, Bundle.EMPTY))
-            .apply {
-                if (isPodcast) {
-                    setSlots(CommandButton.SLOT_OVERFLOW)
-                } else {
-                    setSlots(CommandButton.SLOT_FORWARD, CommandButton.SLOT_OVERFLOW)
-                }
-            }
+            .setSlots(CommandButton.SLOT_OVERFLOW)
             .build()
         return buttons
     }
@@ -1862,7 +1908,9 @@ class RadioService : MediaLibraryService() {
         val station = item?.toStation()
         val status = PlaybackStatusRules.derive(
             hasItem = item != null,
-            playWhenReady = activePlayer.playWhenReady,
+            playWhenReady = activePlayer.playWhenReady &&
+                activePlayer.playbackState != Player.STATE_ENDED &&
+                (activePlayer.playbackState != Player.STATE_IDLE || activePlayer.playerError != null),
             isReady = activePlayer.playbackState == Player.STATE_READY,
             isBuffering = activePlayer.playbackState == Player.STATE_BUFFERING,
             hasError = activePlayer.playerError != null || wifiOnlyBlocked,
@@ -2385,6 +2433,8 @@ class RadioService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+            preloadCarQueueJob?.cancel()
+            carQueuePreloaded = false
             val requested = mediaItems.getOrNull(startIndex.coerceAtLeast(0))
                 ?: throw IllegalArgumentException("No media item")
             if (MediaIds.isPodcast(requested.mediaId)) {
@@ -2490,6 +2540,8 @@ class RadioService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             isForPlayback: Boolean,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+            preloadCarQueueJob?.cancel()
+            carQueuePreloaded = false
             resumptionItems(isForPlayback) ?: throw UnsupportedOperationException("Nothing to resume")
         }
 
@@ -2520,13 +2572,33 @@ class RadioService : MediaLibraryService() {
      * audio or network starts until the driver presses a button.
      */
     private fun preloadCarQueue() {
-        if (isCastingRemote || activePlayer.mediaItemCount > 0) return
-        scope.launch {
+        if (isCastingRemote || !isIdleForSkip() || activePlayer.mediaItemCount > 0) return
+        if (preloadCarQueueJob?.isActive == true) return
+        preloadCarQueueJob = scope.launch {
             val resume = runCatching { resumptionItems(playable = true) }.getOrNull() ?: return@launch
             // Something may have started while the queue was being built.
-            if (isCastingRemote || activePlayer.mediaItemCount > 0) return@launch
+            if (isCastingRemote || !isIdleForSkip() || activePlayer.mediaItemCount > 0) return@launch
+            // Clear any leftover playWhenReady=true from a prior stop() before queuing items.
+            if (activePlayer.playWhenReady) activePlayer.pause()
+            carQueuePreloaded = true
             activePlayer.setMediaItems(resume.mediaItems, resume.startIndex, resume.startPositionMs)
             logEvent("Android Auto", "Queued what Play resumes; nothing plays until a button is pressed")
+        }
+    }
+
+    /** Keeps an unplayed preloaded car queue fresh if the user edits favorites, sort, or start mode. */
+    private fun refreshPreloadedCarQueue() {
+        if (!carQueuePreloaded || !isIdleForSkip()) return
+        preloadCarQueueJob?.cancel()
+        preloadCarQueueJob = scope.launch {
+            val resume = runCatching { resumptionItems(playable = true) }.getOrNull()
+            if (!carQueuePreloaded || !isIdleForSkip()) return@launch
+            if (resume == null) {
+                activePlayer.clearMediaItems()
+                carQueuePreloaded = false
+            } else {
+                activePlayer.setMediaItems(resume.mediaItems, resume.startIndex, resume.startPositionMs)
+            }
         }
     }
 
@@ -2536,7 +2608,6 @@ class RadioService : MediaLibraryService() {
             isCastingRemote = isCastingRemote,
             playbackState = activePlayer.playbackState,
             hasError = activePlayer.playerError != null,
-            playWhenReady = activePlayer.playWhenReady,
         )
 
     /**
@@ -2544,9 +2615,11 @@ class RadioService : MediaLibraryService() {
      * queued, as Play would, or the resume queue when nothing is.
      */
     private fun startFromIdleSkip() {
+        if (idleSkipJob?.isActive == true) return
         // Runs after the session finishes dispatching the skip, never inside the player call.
-        scope.launch(Dispatchers.Main) {
+        idleSkipJob = scope.launch(Dispatchers.Main) {
             if (!isIdleForSkip()) return@launch
+            preloadCarQueueJob?.cancel()
             if (activePlayer.mediaItemCount == 0) {
                 val resume = runCatching { resumptionItems(playable = true) }.getOrNull() ?: return@launch
                 if (!isIdleForSkip()) return@launch
@@ -2554,6 +2627,13 @@ class RadioService : MediaLibraryService() {
                     activePlayer.setMediaItems(resume.mediaItems, resume.startIndex, resume.startPositionMs)
                 }
             }
+            if (shouldBlockForWifiOnly()) {
+                wifiOnlyBlocked = true
+                publishExtras()
+                updateWidget()
+                return@launch
+            }
+            carQueuePreloaded = false
             logEvent("Skip while idle", "Next or previous started playback")
             activePlayer.prepare()
             activePlayer.play()

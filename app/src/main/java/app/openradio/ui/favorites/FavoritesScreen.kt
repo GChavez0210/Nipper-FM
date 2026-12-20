@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,8 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -120,23 +119,23 @@ fun FavoritesScreen(
     var showNewGroupDialog by remember { mutableStateOf(false) }
     var showCustomStreamDialog by remember { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var showReorderSheet by remember { mutableStateOf(false) }
+    var showReorderSheet by rememberSaveable { mutableStateOf(false) }
     val favoritesPrefs by vm.favoritesPrefs.collectAsState()
     // Saved, so the chosen order survives restarts and also orders the favorites in Android Auto.
     val sort = favoritesPrefs.sort
     val gridLayout = favoritesPrefs.layout == FavoritesLayout.Grid
     val visibleRecents = if (favoritesPrefs.showRecents) recents else emptyList()
-    val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
-    val gridColumns = ((windowWidthDp - 32) / GRID_TILE_MIN_DP).coerceIn(3, 8)
 
     val pinned = remember(favorites) {
         favorites.filter { it.pinnedOrder != null }.sortedBy { it.pinnedOrder }
     }
-    val filteredFavorites = remember(favorites, selectedGroup, searchQuery, sort) {
-        val inScope = favorites.filter { saved ->
+    val scopedFavorites = remember(favorites, selectedGroup) {
+        favorites.filter { saved ->
             selectedGroup == null || saved.inCollection(selectedGroup!!)
         }
-        FavoritesQuery.apply(inScope, searchQuery, sort)
+    }
+    val filteredFavorites = remember(scopedFavorites, searchQuery, sort) {
+        FavoritesQuery.apply(scopedFavorites, searchQuery, sort)
     }
 
     val quickAccess = remember(pinned, visibleRecents, favorites) {
@@ -145,7 +144,9 @@ fun FavoritesScreen(
             .take(4)
     }
 
-    Column(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val gridColumns = ((maxWidth.value.toInt() - 32) / GRID_TILE_MIN_DP).coerceIn(3, 8)
+        Column(Modifier.fillMaxSize()) {
         NipperTopBar(
             title = "Favorites",
             actions = {
@@ -187,13 +188,23 @@ fun FavoritesScreen(
         )
 
         if (favorites.isEmpty() && visibleRecents.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                MessagePanel(
-                    "No favorites yet",
-                    "Tap the heart on any station in Explore to save it here, or add a custom stream URL.",
-                    actionLabel = "Add custom stream",
-                    onAction = { showCustomStreamDialog = true },
-                )
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                if (currentStationId == null && lastStation != null) {
+                    val last = lastStation!!
+                    LastStationShortcutCard(
+                        station = last,
+                        onOpenReady = { vm.openLastStationReady(last, onOpened = onOpenNowPlaying) },
+                        onPlayNow = { vm.play(last) },
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    MessagePanel(
+                        "No favorites yet",
+                        "Tap the heart on any station in Explore to save it here, or add a custom stream URL.",
+                        actionLabel = "Add custom stream",
+                        onAction = { showCustomStreamDialog = true },
+                    )
+                }
             }
         } else {
             if (favorites.isNotEmpty()) {
@@ -219,7 +230,7 @@ fun FavoritesScreen(
                         options = FavoriteSort.entries.map { NeuMenuOption(it.label, it) },
                         onSelect = vm::setFavoriteSort,
                     )
-                    if (favorites.size >= 2) {
+                    if (scopedFavorites.size >= 2) {
                         IconButton(onClick = { showReorderSheet = true }) {
                             Icon(
                                 Icons.Filled.SwapVert,
@@ -412,6 +423,7 @@ fun FavoritesScreen(
                 }
             }
         }
+        }
     }
 
     // Per-station clean bottom sheet (Collections, Car Preset, Custom Logo)
@@ -490,13 +502,12 @@ fun FavoritesScreen(
         }
     }
 
-    if (showReorderSheet) {
+    if (showReorderSheet && scopedFavorites.size >= 2) {
         val group = selectedGroup
         // Start from what is on screen; saving makes it the custom order.
-        val scoped = favorites.filter { group == null || it.inCollection(group) }
         ReorderFavoritesSheet(
             title = if (group == null) "Reorder favorites" else "Reorder $group",
-            stations = FavoritesQuery.apply(scoped, "", sort),
+            stations = FavoritesQuery.apply(scopedFavorites, "", sort),
             onSave = { ids ->
                 vm.saveFavoriteOrder(ids)
                 showReorderSheet = false

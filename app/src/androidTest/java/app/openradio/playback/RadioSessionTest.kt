@@ -24,17 +24,25 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
+import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openradio.RadioApp
+import app.openradio.data.CarBrowseCache
+import app.openradio.data.StationRepository
+import app.openradio.data.local.AppDatabase
+import app.openradio.data.remote.NowPlayingClient
+import app.openradio.data.remote.StationDirectory
+import app.openradio.data.remote.TrackArtworkClient
 import app.openradio.domain.BackupPayload
 import app.openradio.domain.BackupStationRecord
-import app.openradio.ui.AppViewModel
-import app.openradio.data.remote.NowPlayingClient
-import app.openradio.data.remote.TrackArtworkClient
+import app.openradio.domain.Country
+import app.openradio.domain.FavoriteSort
 import app.openradio.domain.PodcastEpisodePlayback
 import app.openradio.domain.Station
 import app.openradio.domain.WheelStart
+import app.openradio.ui.AppViewModel
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
@@ -57,6 +65,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -1480,6 +1489,9 @@ class RadioSessionTest {
                 while (browser.mediaMetadata.artworkUri != ArtworkContentProvider.defaultLogoUri()) delay(25)
             }
             withTimeout(5_000) { while (artworkColor() != Color.BLUE) delay(25) }
+            withTimeout(2_000) {
+                while (browser.mediaMetadata.artworkUri?.toString() != episode.artworkUrl) delay(25)
+            }
             assertEquals(episode.artworkUrl, browser.mediaMetadata.artworkUri?.toString())
         }
     }
@@ -1687,7 +1699,22 @@ class RadioSessionTest {
             fun voiceItem(q: String) = MediaItem.Builder()
                 .setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(q).build())
                 .build()
+            val originalStations = app.container.stations
+            val originalCarCache = app.container.carCache
+            val emptyDirectory = object : StationDirectory {
+                override suspend fun search(query: String?, countryCode: String?, tag: String?, offset: Int, limit: Int) = emptyList<Station>()
+                override suspend fun byUuid(uuid: String): Station? = null
+                override suspend fun countries(): List<Country> = emptyList()
+                override suspend fun tags(): List<String> = emptyList()
+                override suspend fun registerClick(uuid: String) = Unit
+            }
+            val isolatedDb = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+            val isolatedCacheDir = File(app.cacheDir, "surprise_test_${UUID.randomUUID()}").apply { mkdirs() }
             try {
+                app.container.stations = StationRepository(isolatedDb, emptyDirectory, app.container.logoStorage)
+                app.container.carCache = CarBrowseCache(isolatedCacheDir)
                 app.container.stations.setFavorite(podRadio, true)
                 app.container.stations.setFavorite(podFm, true)
                 app.container.stations.setFavorite(randomRadio, true)
@@ -1723,7 +1750,7 @@ class RadioSessionTest {
                 assertEquals(MediaIds.podcastEpisode(episode.feedUrl, episode.episodeId), browser.currentMediaItem?.mediaId)
                 assertTrue("Expected podcast resume near 11s, got ${browser.currentPosition}ms", browser.currentPosition >= 9_000L)
 
-                // Surprise Me via browse item and via custom command both play a station and switch.
+                // Surprise Me via browse item and via custom command both play a local test station and switch.
                 browser.setMediaItem(MediaItem.Builder().setMediaId(MediaIds.SURPRISE_ME).build())
                 browser.prepare()
                 browser.play()
@@ -1738,10 +1765,14 @@ class RadioSessionTest {
                     while (MediaIds.stationId(browser.currentMediaItem?.mediaId.orEmpty()) == firstSurprise) delay(25)
                 }
             } finally {
-                app.container.stations.setFavorite(podRadio, false)
-                app.container.stations.setFavorite(podFm, false)
-                app.container.stations.setFavorite(randomRadio, false)
-                app.container.stations.setFavorite(otherStation, false)
+                browser.stop()
+                browser.clearMediaItems()
+                app.container.stations = originalStations
+                app.container.carCache = originalCarCache
+                // Allow any in-flight onIsPlayingChanged recordPlayed coroutine on isolatedDb to finish.
+                delay(300)
+                isolatedDb.close()
+                isolatedCacheDir.deleteRecursively()
             }
         }
     }
@@ -1930,6 +1961,330 @@ class RadioSessionTest {
                 app.container.stations.setFavorite(fav2, false)
                 app.container.podcasts.unfollow(feedUrl)
             }
+        }
+    }
+
+    @Test
+    fun legacySessionAdvertisesSkipActionsWhileIdleAndLoadedAndStartsOnSkip() = withBrowser { browser ->
+        withServer { server ->
+            val audio = wav(seconds = 30)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = audioResponse(audio)
+            }
+            val s1 = station(server).copy(name = "Idle Skip One")
+            val s2 = station(server).copy(name = "Idle Skip Two")
+            val originalWheel = app.container.preferences.carPrefs.first().wheelStart
+            var legacyBrowser: android.media.browse.MediaBrowser? = null
+            try {
+                app.container.stations.setFavorite(s1, true)
+                app.container.stations.setFavorite(s2, true)
+                app.container.preferences.setWheelStart(WheelStart.AllFavorites)
+                browser.stop()
+                browser.clearMediaItems()
+
+                // Connect via the platform legacy MediaBrowser (same IPC path as Android Auto / Bluetooth).
+                val connected = kotlinx.coroutines.CompletableDeferred<android.media.session.MediaController>()
+                val callback = object : android.media.browse.MediaBrowser.ConnectionCallback() {
+                    override fun onConnected() {
+                        val b = legacyBrowser ?: return
+                        connected.complete(android.media.session.MediaController(app, b.sessionToken))
+                    }
+                }
+                legacyBrowser = android.media.browse.MediaBrowser(
+                    app,
+                    ComponentName(app, RadioService::class.java),
+                    callback,
+                    null,
+                ).also { it.connect() }
+                val legacy = withTimeout(10_000) { connected.await() }
+
+                // 1. While idle with an empty queue, platform PlaybackState must advertise BOTH skip actions.
+                withTimeout(5_000) {
+                    while (true) {
+                        val actions = legacy.playbackState?.actions ?: 0L
+                        val hasNext = (actions and android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT) != 0L
+                        val hasPrev = (actions and android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L
+                        if (hasNext && hasPrev) break
+                        delay(25)
+                    }
+                }
+
+                // 2. Pressing Next via legacy transport controls starts playback from idle (re-entrancy safe).
+                legacy.transportControls.skipToNext()
+                legacy.transportControls.skipToNext()
+                awaitPlaying(browser)
+                assertTrue(browser.currentMediaItem?.mediaId in setOf(MediaIds.station(s1.id), MediaIds.station(s2.id)))
+
+                // 3. While playing a station, BOTH skip actions remain advertised (not masked by custom slots).
+                withTimeout(5_000) {
+                    while (true) {
+                        val actions = legacy.playbackState?.actions ?: 0L
+                        val hasNext = (actions and android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT) != 0L
+                        val hasPrev = (actions and android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L
+                        if (hasNext && hasPrev) break
+                        delay(25)
+                    }
+                }
+
+                // 4. Stopping returns to idle; Previous also starts playback from idle.
+                browser.stop()
+                browser.clearMediaItems()
+                withTimeout(5_000) { while (browser.playbackState != androidx.media3.common.Player.STATE_IDLE) delay(25) }
+                legacy.transportControls.skipToPrevious()
+                awaitPlaying(browser)
+            } finally {
+                legacyBrowser?.disconnect()
+                app.container.stations.setFavorite(s1, false)
+                app.container.stations.setFavorite(s2, false)
+                app.container.preferences.setWheelStart(originalWheel)
+            }
+        }
+    }
+
+    @Test
+    fun carBrowseListsFollowFavoritesSortAndNotifyOnChange() {
+        val changed = CopyOnWriteArrayList<String>()
+        val listener = object : MediaBrowser.Listener {
+            override fun onChildrenChanged(
+                browser: MediaBrowser,
+                parentId: String,
+                itemCount: Int,
+                params: LibraryParams?,
+            ) {
+                changed += parentId
+            }
+        }
+        withBrowser(listener) { browser ->
+            withServer { server ->
+                val col = "SortCol_${UUID.randomUUID().toString().take(6)}"
+                val sZ = station(server).copy(name = "Zulu FM")
+                val sA = station(server).copy(name = "Alpha FM")
+                val sM = station(server).copy(name = "Mike FM")
+                val originalSort = app.container.preferences.favoritesPrefs.first().sort
+                try {
+                    app.container.stations.setFavorite(sZ, true, listOf(col))
+                    delay(10)
+                    app.container.stations.setFavorite(sA, true, listOf(col))
+                    delay(10)
+                    app.container.stations.setFavorite(sM, true, listOf(col))
+
+                    // Subscribe to ALL_FAVORITES so onChildrenChanged notifications are delivered.
+                    browser.subscribe(MediaIds.ALL_FAVORITES, null).await()
+
+                    app.container.preferences.setFavoriteSort(FavoriteSort.Name)
+                    withTimeout(5_000) {
+                        while (MediaIds.ALL_FAVORITES !in changed) delay(25)
+                    }
+                    val byNameIds = browser.getChildren(MediaIds.playlist(col), 0, 20, null).await().value.orEmpty()
+                        .mapNotNull { MediaIds.stationId(it.mediaId) }
+                    assertEquals(listOf(sA.id, sM.id, sZ.id), byNameIds)
+
+                    // Save custom order and switch sort to Custom.
+                    changed.clear()
+                    app.container.stations.saveFavoriteOrder(listOf(sM.id, sZ.id, sA.id))
+                    app.container.preferences.setFavoriteSort(FavoriteSort.Custom)
+                    withTimeout(5_000) {
+                        while (MediaIds.ALL_FAVORITES !in changed) delay(25)
+                    }
+                    val byCustomIds = browser.getChildren(MediaIds.playlist(col), 0, 20, null).await().value.orEmpty()
+                        .mapNotNull { MediaIds.stationId(it.mediaId) }
+                    assertEquals(listOf(sM.id, sZ.id, sA.id), byCustomIds)
+                } finally {
+                    app.container.preferences.setFavoriteSort(originalSort)
+                    app.container.stations.setFavorite(sZ, false)
+                    app.container.stations.setFavorite(sA, false)
+                    app.container.stations.setFavorite(sM, false)
+                    app.container.stations.deleteGroup(col)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun embeddedApicHandlesOversizedNonFrontNonTit2TalkClearAndLegacyMetadata() = withBrowser { browser ->
+        withServer { server ->
+            fun solidPng(color: Int): ByteArray {
+                val bmp = createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+                return ByteArrayOutputStream().use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    bmp.recycle()
+                    out.toByteArray()
+                }
+            }
+            fun apicPayload(pictureType: Int, data: ByteArray): ByteArray = ByteArrayOutputStream().apply {
+                write(0x00)
+                write("image/png".toByteArray(Charsets.US_ASCII))
+                write(0)
+                write(pictureType)
+                write(0)
+                write(data)
+            }.toByteArray()
+            fun id3WithApics(pts90k: Long, title: String?, artist: String?, apics: List<Pair<Int, ByteArray>>): ByteArray {
+                val frames = ByteArrayOutputStream()
+                val pts = ByteArrayOutputStream().apply {
+                    write("com.apple.streaming.transportStreamTimestamp".toByteArray(Charsets.US_ASCII))
+                    write(0)
+                    write(ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).putLong(pts90k).array())
+                }.toByteArray()
+                writeId3Frame(frames, "PRIV", pts)
+                if (title != null) writeId3Frame(frames, "TIT2", byteArrayOf(0x03) + title.toByteArray(Charsets.UTF_8))
+                if (artist != null) writeId3Frame(frames, "TPE1", byteArrayOf(0x03) + artist.toByteArray(Charsets.UTF_8))
+                apics.forEach { (type, data) -> writeId3Frame(frames, "APIC", apicPayload(type, data)) }
+                val body = frames.toByteArray()
+                return ByteArrayOutputStream().apply {
+                    write("ID3".toByteArray(Charsets.US_ASCII))
+                    write(byteArrayOf(0x04, 0x00, 0x00))
+                    write(synchsafe(body.size))
+                    write(body)
+                }.toByteArray()
+            }
+
+            val backPng = solidPng(Color.GREEN)
+            val frontPng = solidPng(Color.RED)
+            val oversized = ByteArray(600 * 1024) { 0x42 }
+            val stage = java.util.concurrent.atomic.AtomicInteger(0)
+            val playlistCalls = java.util.concurrent.atomic.AtomicInteger(0)
+            val logo = "http://127.0.0.1:${server.port}/logo.png"
+
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    if (path == "/apic-cases.m3u8") {
+                        val seq = playlistCalls.getAndIncrement()
+                        val body = buildString {
+                            appendLine("#EXTM3U")
+                            appendLine("#EXT-X-VERSION:3")
+                            appendLine("#EXT-X-TARGETDURATION:1")
+                            appendLine("#EXT-X-MEDIA-SEQUENCE:$seq")
+                            repeat(4) { offset ->
+                                appendLine("#EXTINF:1.0,")
+                                appendLine("seg-${seq + offset}.aac")
+                            }
+                        }
+                        return MockResponse().setHeader("Content-Type", "application/vnd.apple.mpegurl").setBody(body)
+                    }
+                    val idx = Regex("seg-(\\d+)\\.aac").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    val tag = when (stage.get()) {
+                        0 -> id3WithApics(idx * 90_000L, "Oversized Song", "Artist", listOf(3 to oversized))
+                        1 -> id3WithApics(idx * 90_000L, "Back Cover Song", "Artist", listOf(4 to backPng))
+                        2 -> id3WithApics(idx * 90_000L, null, null, listOf(4 to backPng, 3 to frontPng))
+                        else -> id3WithApics(idx * 90_000L, "", null, emptyList())
+                    }
+                    val seg = Buffer().write(tag)
+                    repeat(43) { seg.write(ADTS_SILENT_FRAME) }
+                    return MockResponse().setHeader("Content-Type", "audio/aac").setBody(seg)
+                }
+            }
+
+            val originalPref = app.container.preferences.playbackPrefs.first().trackArtwork
+            var legacyBrowser: android.media.browse.MediaBrowser? = null
+            try {
+                app.container.preferences.setTrackArtwork(false)
+                val connected = kotlinx.coroutines.CompletableDeferred<android.media.session.MediaController>()
+                legacyBrowser = android.media.browse.MediaBrowser(
+                    app,
+                    ComponentName(app, RadioService::class.java),
+                    object : android.media.browse.MediaBrowser.ConnectionCallback() {
+                        override fun onConnected() {
+                            val b = legacyBrowser ?: return
+                            connected.complete(android.media.session.MediaController(app, b.sessionToken))
+                        }
+                    },
+                    null,
+                ).also { it.connect() }
+                val legacy = withTimeout(10_000) { connected.await() }
+
+                val st = station(server).copy(
+                    streamUrl = "http://127.0.0.1:${server.port}/apic-cases.m3u8",
+                    faviconUrl = logo,
+                    isHls = true,
+                )
+                browser.setMediaItem(st.toMediaItem(playable = true))
+                browser.prepare()
+                browser.play()
+                awaitPlaying(browser)
+
+                // Stage 0: >512 KB APIC is skipped.
+                withTimeout(15_000) {
+                    while (browser.mediaMetadata.title?.toString() != "Oversized Song") delay(25)
+                }
+                assertNull(browser.mediaMetadata.artworkData)
+
+                // Stage 1: Non-front-cover (type 4) is accepted when no front cover is present.
+                stage.set(1)
+                withTimeout(15_000) {
+                    while (browser.mediaMetadata.title?.toString() != "Back Cover Song" ||
+                        !browser.mediaMetadata.artworkData.contentEquals(backPng)
+                    ) delay(25)
+                }
+
+                // Stage 2: Non-TIT2 packet with both back + front covers updates to front cover,
+                // AND legacy MediaMetadata (Android Auto) gets the bitmap without a stale station URI.
+                stage.set(2)
+                withTimeout(15_000) {
+                    while (!browser.mediaMetadata.artworkData.contentEquals(frontPng)) delay(25)
+                }
+                assertNull(browser.mediaMetadata.artworkUri)
+                withTimeout(5_000) {
+                    while (legacy.metadata?.getBitmap(PlatformMediaMetadata.METADATA_KEY_ALBUM_ART) == null ||
+                        legacy.metadata?.getString(PlatformMediaMetadata.METADATA_KEY_ALBUM_ART_URI) != null
+                    ) delay(25)
+                }
+
+                // Stage 3: Talk segment (blank TIT2) clears song and APIC cover.
+                stage.set(3)
+                withTimeout(15_000) {
+                    while (browser.mediaMetadata.title != null || browser.mediaMetadata.artworkData != null) delay(25)
+                }
+            } finally {
+                legacyBrowser?.disconnect()
+                app.container.preferences.setTrackArtwork(originalPref)
+            }
+        }
+    }
+
+    @Test
+    fun unpreparedPreloadedPodcastPreservesSavedProgressWhenReplacedByRadio() = withBrowser { browser ->
+        withServer { server ->
+            val audio = wav(seconds = 30)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = audioResponse(audio)
+            }
+            val base = "http://127.0.0.1:${server.port}"
+            val epId = "preload-ep-${UUID.randomUUID().toString().take(6)}"
+            val episode = PodcastEpisodePlayback(
+                feedUrl = "$base/preload-pod.xml",
+                episodeId = epId,
+                title = "Preload Resume Episode",
+                showTitle = "Preload Show",
+                audioUrl = "$base/preload-ep.wav",
+                durationMs = 30_000L,
+            )
+            val radio = station(server).copy(name = "Replacement Radio")
+
+            app.container.podcasts.saveProgress(episode, positionMs = 12_000L, durationMs = 30_000L, completed = false)
+
+            // Queue the podcast without prepare() or play() — identical to preloadCarQueue().
+            browser.stop()
+            browser.clearMediaItems()
+            browser.setMediaItems(listOf(episode.toMediaItem(playable = true)), 0, 12_000L)
+            delay(300)
+            assertFalse(browser.isPlaying)
+            assertEquals(androidx.media3.common.Player.STATE_IDLE, browser.playbackState)
+            assertEquals(0, server.requestCount)
+
+            // Switch to a radio station instead of playing the preloaded podcast.
+            browser.setMediaItem(radio.toMediaItem(playable = true))
+            browser.prepare()
+            browser.play()
+            awaitPlaying(browser)
+            delay(300)
+
+            // The podcast's saved 12s progress must remain intact, not be overwritten with 0.
+            val progress = app.container.podcasts.recentProgress.first()
+                .firstOrNull { it.feedUrl == episode.feedUrl && it.episodeId == epId }
+            assertNotNull("Expected saved podcast progress to exist", progress)
+            assertEquals(12_000L, progress!!.positionMs)
         }
     }
 

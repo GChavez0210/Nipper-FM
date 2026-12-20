@@ -163,17 +163,77 @@ class TrackInfoPlayerTest {
     }
 
     @Test
+    fun refreshStateUpdatesAvailableSkipCommandsWhenIdleChanges() {
+        val skip = FakeIdleSkip(idle = true)
+        val player = TrackInfoPlayer(QueuePlayer(emptyList(), Player.STATE_IDLE), skip)
+        assertTrue(player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+        assertTrue(player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+
+        // Simulate Cast starting while idle without any underlying player event.
+        skip.idle = false
+        player.refreshState()
+        assertFalse(player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+        assertFalse(player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+
+        // Simulate Cast disconnecting back to idle local player.
+        skip.idle = true
+        player.refreshState()
+        assertTrue(player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+        assertTrue(player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+    }
+
+    @Test
+    fun enrichmentUsesContentEqualityForEmbeddedArtworkBytes() {
+        val item = station.toMediaItem(playable = true)
+        val fake = FakePlayer(item, item.mediaMetadata)
+        val player = TrackInfoPlayer(fake)
+        var metadataEvents = 0
+        player.addListener(object : Player.Listener {
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                metadataEvents++
+            }
+        })
+
+        val first = TrackInfoPlayer.Enrichment(
+            mediaId = item.mediaId,
+            rawTitle = "",
+            rawArtist = "",
+            track = TrackInfo("Song", "Artist"),
+            embeddedArtwork = byteArrayOf(1, 2, 3, 4),
+        )
+        val second = TrackInfoPlayer.Enrichment(
+            mediaId = item.mediaId,
+            rawTitle = "",
+            rawArtist = "",
+            track = TrackInfo("Song", "Artist"),
+            embeddedArtwork = byteArrayOf(1, 2, 3, 4),
+        )
+        assertEquals(first, second)
+        assertEquals(first.hashCode(), second.hashCode())
+
+        // Prime SimpleBasePlayer state before updating enrichment, as MediaSession does.
+        assertEquals(item.mediaMetadata.displayTitle, player.mediaMetadata.displayTitle)
+        player.updateEnrichment(first)
+        org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, metadataEvents)
+        // Distinct ByteArray with identical bytes must short-circuit and not invalidate state again.
+        player.updateEnrichment(second)
+        org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, metadataEvents)
+        assertTrue(player.enrichment === first)
+    }
+
+    @Test
     fun idleSkipRuleOnlyStartsAnIdleHealthyLocalPlayer() {
-        assertTrue(IdleSkipRule.startsPlayback(false, Player.STATE_IDLE, hasError = false, playWhenReady = false))
+        assertTrue(IdleSkipRule.startsPlayback(false, Player.STATE_IDLE, hasError = false))
         // A failed station: next must move past it.
-        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_IDLE, hasError = true, playWhenReady = false))
+        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_IDLE, hasError = true))
         // Paused or playing: next changes station as before.
-        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_READY, hasError = false, playWhenReady = false))
-        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_BUFFERING, hasError = false, playWhenReady = true))
-        // Idle but already asked to play (e.g. waiting for Wi-Fi): leave it alone.
-        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_IDLE, hasError = false, playWhenReady = true))
+        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_READY, hasError = false))
+        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_BUFFERING, hasError = false))
+        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_ENDED, hasError = false))
         // Casting: the Cast device owns its queue.
-        assertFalse(IdleSkipRule.startsPlayback(true, Player.STATE_IDLE, hasError = false, playWhenReady = false))
+        assertFalse(IdleSkipRule.startsPlayback(true, Player.STATE_IDLE, hasError = false))
     }
 
     @Test
@@ -304,7 +364,7 @@ class TrackInfoPlayerTest {
 
         val meta = player.mediaMetadata
         org.junit.Assert.assertArrayEquals(apic, meta.artworkData)
-        assertEquals(item.mediaMetadata.artworkUri, meta.artworkUri)
+        assertNull(meta.artworkUri)
     }
 
     @Test
@@ -330,8 +390,8 @@ class TrackInfoPlayerTest {
         val meta = player.mediaMetadata
         org.junit.Assert.assertArrayEquals(apic, meta.artworkData)
         assertEquals(MediaMetadata.PICTURE_TYPE_FRONT_COVER, meta.artworkDataType)
-        // The embedded cover wins: a looked-up URL must not replace the item's artwork URI.
-        assertEquals(item.mediaMetadata.artworkUri, meta.artworkUri)
+        // Embedded cover clears artworkUri so legacy controllers (Android Auto) don't prefer the station logo URI.
+        assertNull(meta.artworkUri)
     }
 
     @Test

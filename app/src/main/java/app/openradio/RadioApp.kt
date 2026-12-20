@@ -47,7 +47,7 @@ class AppContainer(app: Application) {
         )
         .fallbackToDestructiveMigration(true)
         .build()
-    val stations = StationRepository(database, directory, logoStorage)
+    var stations = StationRepository(database, directory, logoStorage)
     val podcastCache = PodcastDirectoryCache(app.filesDir)
     val applePodcasts = ApplePodcastsClient(httpClient)
     val gpodder = GPodderClient(httpClient)
@@ -67,7 +67,7 @@ class AppContainer(app: Application) {
     val countryLocator = CountryLocator(app)
     val errorLog = PlaybackErrorLog(app)
     val usage = UsageRepository(app)
-    val carCache = CarBrowseCache(app.cacheDir)
+    var carCache = CarBrowseCache(app.cacheDir)
 }
 
 class RadioApp : Application() {

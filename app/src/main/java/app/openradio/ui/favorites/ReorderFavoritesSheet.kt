@@ -36,6 +36,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -70,7 +73,23 @@ fun ReorderFavoritesSheet(
     onSave: (List<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var order by remember { mutableStateOf(stations) }
+    val byId = remember(stations) { stations.associateBy { it.station.id } }
+    var orderedIds by rememberSaveable(
+        stateSaver = listSaver(
+            save = { it },
+            restore = { it.toList() },
+        ),
+    ) {
+        mutableStateOf(stations.map { it.station.id })
+    }
+    val order = remember(orderedIds, byId, stations) {
+        val kept = orderedIds.mapNotNull { byId[it] }
+        val seen = kept.mapTo(HashSet()) { it.station.id }
+        kept + stations.filterNot { it.station.id in seen }
+    }
+    // pointerInput(id) keeps its initial lambda alive for the entire drag gesture, so closures
+    // inside it must read currentOrder through State rather than capturing a stale local List.
+    val currentOrder by rememberUpdatedState(order)
     val listState = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
     val edgePx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -79,42 +98,73 @@ fun ReorderFavoritesSheet(
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
 
+    fun clampDragOffset(id: String) {
+        val info = listState.layoutInfo
+        val dragged = info.visibleItemsInfo.firstOrNull { it.key == id } ?: return
+        val minOffset = (info.viewportStartOffset - dragged.offset).toFloat()
+        val maxOffset = (info.viewportEndOffset - dragged.size - dragged.offset).toFloat()
+        if (minOffset <= maxOffset) {
+            dragOffset = dragOffset.coerceIn(minOffset, maxOffset)
+        }
+    }
+
     fun moveTo(from: Int, to: Int) {
-        if (from == to || from !in order.indices) return
+        val ids = currentOrder.map { it.station.id }
+        if (from == to || from !in ids.indices) return
         // Keep the viewport still when the first visible row is involved; otherwise the list
         // would scroll to follow that row's key.
         val first = listState.firstVisibleItemIndex
         if (from == first || to == first) {
             listState.requestScrollToItem(first, listState.firstVisibleItemScrollOffset)
         }
-        order = FavoriteReorder.move(order, from, to)
+        orderedIds = FavoriteReorder.move(ids, from, to)
     }
 
     fun swapUnderFinger() {
         val id = draggingId ?: return
+        val liveOrder = currentOrder
         val visible = listState.layoutInfo.visibleItemsInfo
         val dragged = visible.firstOrNull { it.key == id } ?: return
+        val from = liveOrder.indexOfFirst { it.station.id == id }
+        // Wait for layout to catch up with the previous swap before swapping again.
+        if (from < 0 || dragged.index != from) return
         val center = dragged.offset + dragOffset + dragged.size / 2f
         val target = visible.firstOrNull { it.key != id && center >= it.offset && center < it.offset + it.size }
             ?: return
-        val from = order.indexOfFirst { it.station.id == id }
-        val to = order.indexOfFirst { it.station.id == target.key }
-        if (from < 0 || to < 0) return
+        val to = liveOrder.indexOfFirst { it.station.id == target.key }
+        if (to < 0 || to == from) return
         moveTo(from, to)
-        // The row jumps to the target's slot; shift the drag offset so it stays under the finger.
-        dragOffset += dragged.offset - target.offset
+        // The row jumps to the target's slot; shift the drag offset so it stays under the finger
+        // even when rows have different heights (e.g. with and without a subtitle line).
+        dragOffset = adjustedDragOffsetAfterSwap(
+            currentOffset = dragOffset,
+            draggedOffset = dragged.offset,
+            draggedSize = dragged.size,
+            targetOffset = target.offset,
+            targetSize = target.size,
+            movingDown = from < to,
+        )
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
 
     fun startDrag(id: String) {
+        if (draggingId != null) return
         draggingId = id
         dragOffset = 0f
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
-    fun endDrag() {
+    fun endDrag(id: String) {
+        if (draggingId != id) return
         draggingId = null
         dragOffset = 0f
+    }
+
+    fun onDragDelta(id: String, deltaY: Float) {
+        if (draggingId != id) return
+        dragOffset += deltaY
+        clampDragOffset(id)
+        swapUnderFinger()
     }
 
     // Scroll while a row is held near the top or bottom edge, so long lists can be reordered.
@@ -126,8 +176,12 @@ fun ReorderFavoritesSheet(
             val delta = edgeScrollDelta(listState, id, dragOffset, edgePx, stepPx)
             if (delta != 0f) {
                 val consumed = listState.scrollBy(delta)
-                // Content moved by `consumed`; move the row with the finger, not with the content.
-                dragOffset += consumed
+                if (consumed != 0f) {
+                    // Content moved by `consumed`; move the row with the finger, not with the content.
+                    dragOffset += consumed
+                    clampDragOffset(id)
+                    swapUnderFinger()
+                }
             }
         }
     }
@@ -181,18 +235,6 @@ fun ReorderFavoritesSheet(
                                     Modifier.animateItem()
                                 },
                             )
-                            .pointerInput(id) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { startDrag(id) },
-                                    onDragEnd = ::endDrag,
-                                    onDragCancel = ::endDrag,
-                                    onDrag = { change, amount ->
-                                        change.consume()
-                                        dragOffset += amount.y
-                                        swapUnderFinger()
-                                    },
-                                )
-                            }
                             .semantics {
                                 val i = order.indexOfFirst { it.station.id == id }
                                 customActions = buildList {
@@ -206,15 +248,25 @@ fun ReorderFavoritesSheet(
                                     }
                                 }
                             },
+                        bodyModifier = Modifier.pointerInput(id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { startDrag(id) },
+                                onDragEnd = { endDrag(id) },
+                                onDragCancel = { endDrag(id) },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    onDragDelta(id, amount.y)
+                                },
+                            )
+                        },
                         handleModifier = Modifier.pointerInput(id) {
                             detectDragGestures(
                                 onDragStart = { startDrag(id) },
-                                onDragEnd = ::endDrag,
-                                onDragCancel = ::endDrag,
+                                onDragEnd = { endDrag(id) },
+                                onDragCancel = { endDrag(id) },
                                 onDrag = { change, amount ->
                                     change.consume()
-                                    dragOffset += amount.y
-                                    swapUnderFinger()
+                                    onDragDelta(id, amount.y)
                                 },
                             )
                         },
@@ -223,6 +275,22 @@ fun ReorderFavoritesSheet(
             }
         }
     }
+}
+
+/**
+ * Computes the updated visual `dragOffset` after swapping the dragged row with [targetOffset]/[targetSize]
+ * so the dragged row remains directly under the finger even when rows have different heights.
+ */
+internal fun adjustedDragOffsetAfterSwap(
+    currentOffset: Float,
+    draggedOffset: Int,
+    draggedSize: Int,
+    targetOffset: Int,
+    targetSize: Int,
+    movingDown: Boolean,
+): Float {
+    val newLayoutOffset = if (movingDown) targetOffset + targetSize - draggedSize else targetOffset
+    return currentOffset + (draggedOffset - newLayoutOffset)
 }
 
 /** Pixels to scroll this frame while the dragged row is held near a list edge, else 0. */
@@ -244,6 +312,7 @@ private fun ReorderRow(
     position: Int,
     isDragging: Boolean,
     modifier: Modifier,
+    bodyModifier: Modifier,
     handleModifier: Modifier,
 ) {
     val shape = RoundedCornerShape(14.dp)
@@ -254,35 +323,41 @@ private fun ReorderRow(
             .clip(shape)
             .background(
                 if (isDragging) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerLow,
-            )
-            .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            position.toString(),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(28.dp),
-        )
-        StationArt(saved.station, 40.dp, cornerRadius = 10.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Row(
+            bodyModifier
+                .weight(1f)
+                .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                saved.station.name,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                position.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(28.dp),
             )
-            val sub = listOfNotNull(saved.station.country?.takeIf { it.isNotBlank() }).plus(saved.collections).joinToString(" · ")
-            if (sub.isNotEmpty()) {
+            StationArt(saved.station, 40.dp, cornerRadius = 10.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    sub,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    saved.station.name,
+                    style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val sub = listOfNotNull(saved.station.country?.takeIf { it.isNotBlank() }).plus(saved.collections).joinToString(" · ")
+                if (sub.isNotEmpty()) {
+                    Text(
+                        sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Box(
