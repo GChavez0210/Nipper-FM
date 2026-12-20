@@ -60,6 +60,80 @@ class Phase3DomainTest {
         assertTrue(FavoritesQuery.apply(favs, "nothing-like-this", FavoriteSort.Name).isEmpty())
     }
 
+    // ---- Custom order & reordering ---------------------------------------------------------
+
+    private fun placed(name: String, order: Int?) = saved(name, null, null).copy(favoriteOrder = order)
+
+    @Test fun customOrderPutsUnplacedFirstInIncomingOrderThenPlacedBySlot() {
+        // Incoming order is newest-favorited first, as Room returns it.
+        val incoming = listOf(placed("new2", null), placed("c", 2), placed("new1", null), placed("a", 0), placed("b", 1))
+        assertEquals(
+            listOf("new2", "new1", "a", "b", "c"),
+            FavoritesQuery.apply(incoming, "", FavoriteSort.Custom).map { it.station.name },
+        )
+    }
+
+    @Test fun customOrderWithNothingPlacedMatchesRecentlyAdded() {
+        assertEquals(
+            FavoritesQuery.apply(favs, "", FavoriteSort.RecentlyAdded),
+            FavoritesQuery.apply(favs, "", FavoriteSort.Custom),
+        )
+    }
+
+    @Test fun customOrderStillFiltersBySearch() {
+        val incoming = listOf(placed("Jazz FM", 1), placed("Rock FM", 0), placed("Jazz Two", 2))
+        assertEquals(
+            listOf("Jazz FM", "Jazz Two"),
+            FavoritesQuery.apply(incoming, "jazz", FavoriteSort.Custom).map { it.station.name },
+        )
+    }
+
+    @Test fun sortNamesAreStableForStoredPreferences() {
+        // Persisted by name in DataStore; renaming an entry would silently reset users' choice.
+        assertEquals(
+            listOf("RecentlyAdded", "Name", "Country", "RecentlyPlayed", "Custom"),
+            FavoriteSort.entries.map { it.name },
+        )
+        assertEquals(listOf("Explore", "Favorites", "Podcasts"), StartTab.entries.map { it.name })
+        assertEquals(listOf(0, 1, 2), StartTab.entries.map { it.tabIndex })
+        assertEquals(listOf("List", "Grid"), FavoritesLayout.entries.map { it.name })
+    }
+
+    @Test fun favoritesPrefsDefaultsKeepTodaysBehavior() {
+        val d = FavoritesPrefs()
+        assertEquals(FavoriteSort.RecentlyAdded, d.sort)
+        assertEquals(StartTab.Explore, d.startTab)
+        assertTrue(d.showRecents)
+        assertEquals(FavoritesLayout.List, d.layout)
+    }
+
+    @Test fun reorderMoveShiftsItemsBetween() {
+        val l = listOf("a", "b", "c", "d")
+        assertEquals(listOf("b", "c", "a", "d"), FavoriteReorder.move(l, 0, 2))
+        assertEquals(listOf("d", "a", "b", "c"), FavoriteReorder.move(l, 3, 0))
+        assertEquals(listOf("a", "b", "d", "c"), FavoriteReorder.move(l, 2, 99))
+        assertTrue(FavoriteReorder.move(l, 1, 1) === l)
+        assertTrue(FavoriteReorder.move(l, -1, 2) === l)
+        assertTrue(FavoriteReorder.move(emptyList<String>(), 0, 0).isEmpty())
+    }
+
+    @Test fun mergeOfFullListIsTheNewOrder() {
+        assertEquals(listOf("c", "a", "b"), FavoriteReorder.merge(listOf("a", "b", "c"), listOf("c", "a", "b")))
+    }
+
+    @Test fun mergeOfCollectionKeepsOtherStationsInPlace() {
+        // A collection holds a, c, e; the user reorders it to e, a, c.
+        val all = listOf("a", "b", "c", "d", "e")
+        assertEquals(listOf("e", "b", "a", "d", "c"), FavoriteReorder.merge(all, listOf("e", "a", "c")))
+    }
+
+    @Test fun mergeIgnoresUnknownAndDuplicateIds() {
+        val all = listOf("a", "b", "c")
+        assertEquals(listOf("c", "b", "a"), FavoriteReorder.merge(all, listOf("gone", "c", "c", "a")))
+        assertEquals(all, FavoriteReorder.merge(all, listOf("gone")))
+        assertEquals(all, FavoriteReorder.merge(all, emptyList()))
+    }
+
     // ---- Volume trim -----------------------------------------------------------------------
 
     @Test fun volumeTrimSplitsCutsAndBoosts() {

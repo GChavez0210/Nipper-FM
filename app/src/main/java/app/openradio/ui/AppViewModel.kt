@@ -19,6 +19,10 @@ import app.openradio.domain.EqPreset
 import app.openradio.domain.ErrorLogFormat
 import app.openradio.domain.MonthlyUsage
 import app.openradio.domain.FavoriteGroupDefaults
+import app.openradio.domain.FavoriteSort
+import app.openradio.domain.FavoritesLayout
+import app.openradio.domain.FavoritesPrefs
+import app.openradio.domain.StartTab
 import app.openradio.domain.OnAirEntry
 import app.openradio.domain.PlaybackPrefs
 import app.openradio.domain.PresetOrdering
@@ -49,7 +53,11 @@ data class FilterOptions(
     val error: Boolean = false,
 )
 
-class AppViewModel(private val container: AppContainer, initialPrefs: AppearancePrefs) : ViewModel() {
+class AppViewModel(
+    private val container: AppContainer,
+    initialPrefs: AppearancePrefs,
+    initialFavoritesPrefs: FavoritesPrefs = FavoritesPrefs(),
+) : ViewModel() {
     private val repo = container.stations
     private val directory: StationDirectory = container.directory
     val playback = container.playback
@@ -63,6 +71,9 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
 
     val playbackPrefs: StateFlow<PlaybackPrefs> =
         container.preferences.playbackPrefs.stateIn(viewModelScope, SharingStarted.Eagerly, PlaybackPrefs())
+
+    val favoritesPrefs: StateFlow<FavoritesPrefs> =
+        container.preferences.favoritesPrefs.stateIn(viewModelScope, SharingStarted.Eagerly, initialFavoritesPrefs)
 
     val favorites: StateFlow<List<SavedStation>> =
         repo.favorites.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -470,6 +481,21 @@ class AppViewModel(private val container: AppContainer, initialPrefs: Appearance
 
     fun movePin(from: Int, to: Int) {
         viewModelScope.launch { repo.movePin(from, to) }
+    }
+
+    fun setFavoriteSort(sort: FavoriteSort) { viewModelScope.launch { container.preferences.setFavoriteSort(sort) } }
+    fun setStartTab(tab: StartTab) { viewModelScope.launch { container.preferences.setStartTab(tab) } }
+    fun setShowRecents(show: Boolean) { viewModelScope.launch { container.preferences.setShowRecents(show) } }
+    fun setFavoritesLayout(layout: FavoritesLayout) {
+        viewModelScope.launch { container.preferences.setFavoritesLayout(layout) }
+    }
+
+    /** Saves a dragged custom order and switches the sort to it, so the result is what the user sees. */
+    fun saveFavoriteOrder(orderedIds: List<String>) {
+        viewModelScope.launch {
+            repo.saveFavoriteOrder(orderedIds)
+            container.preferences.setFavoriteSort(FavoriteSort.Custom)
+        }
     }
 
     fun setThemeMode(m: ThemeMode) { viewModelScope.launch { container.preferences.setThemeMode(m) } }

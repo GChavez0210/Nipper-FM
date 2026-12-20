@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.GraphicEq
@@ -74,6 +75,9 @@ import app.openradio.domain.BufferProfile
 import app.openradio.domain.CarPlaylists
 import app.openradio.domain.DataUsageEstimator
 import app.openradio.domain.DataUsageMath
+import app.openradio.domain.FavoriteSort
+import app.openradio.domain.FavoritesLayout
+import app.openradio.domain.StartTab
 import app.openradio.domain.MonthlyUsage
 import app.openradio.domain.Station
 import app.openradio.domain.WheelStart
@@ -98,6 +102,7 @@ import kotlinx.coroutines.withContext
 private enum class SettingsSection(val title: String) {
     Appearance("Appearance"),
     Playback("Playback & Audio"),
+    Favorites("Favorites & Start Screen"),
     AndroidAuto("Android Auto"),
     Routines("Scheduled Listening"),
     BackupDiagnostics("Backup & Diagnostics"),
@@ -108,6 +113,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
     val prefs by vm.appearance.collectAsState()
     val playbackPrefs by vm.playbackPrefs.collectAsState()
     val carPrefs by vm.carPrefs.collectAsState()
+    val favoritesPrefs by vm.favoritesPrefs.collectAsState()
     var activeSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
 
     val context = LocalContext.current
@@ -222,6 +228,12 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
                             onClick = { activeSection = SettingsSection.Playback },
                         )
                         SettingsHubRow(
+                            icon = Icons.Filled.Favorite,
+                            title = "Favorites & Start Screen",
+                            subtitle = "Opens on ${favoritesPrefs.startTab.label} · Sort: ${favoritesPrefs.sort.label}",
+                            onClick = { activeSection = SettingsSection.Favorites },
+                        )
+                        SettingsHubRow(
                             icon = Icons.Filled.DirectionsCar,
                             title = "Android Auto",
                             subtitle = "${if (carPrefs.tiles) "Grid tiles" else "List rows"} · Play starts $wheelLabel",
@@ -251,6 +263,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
 
                     SettingsSection.Appearance -> AppearanceSettingsPage(vm)
                     SettingsSection.Playback -> PlaybackAudioSettings(vm)
+                    SettingsSection.Favorites -> FavoritesSettings(vm)
                     SettingsSection.AndroidAuto -> AndroidAutoSettings(vm)
                     SettingsSection.Routines -> {
                         Spacer(Modifier.height(8.dp))
@@ -650,6 +663,65 @@ private fun PlaybackAudioSettings(vm: AppViewModel) {
 }
 
 @Composable
+private fun FavoritesSettings(vm: AppViewModel) {
+    val prefs by vm.favoritesPrefs.collectAsState()
+
+    Spacer(Modifier.height(10.dp))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .neuRaised(shape = RoundedCornerShape(22.dp), elevation = 5.dp)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Open the app on", style = MaterialTheme.typography.titleMedium)
+        NeuDropdownSelector(
+            label = prefs.startTab.label,
+            active = true,
+            options = StartTab.entries.map { NeuMenuOption(it.label, it) },
+            modifier = Modifier.fillMaxWidth(),
+            fillAnchor = true,
+            onSelect = vm::setStartTab,
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        Text("Sort favorites by", style = MaterialTheme.typography.titleMedium)
+        NeuDropdownSelector(
+            label = prefs.sort.label,
+            active = true,
+            options = FavoriteSort.entries.map { NeuMenuOption(it.label, it) },
+            modifier = Modifier.fillMaxWidth(),
+            fillAnchor = true,
+            onSelect = vm::setFavoriteSort,
+        )
+        Text(
+            "Saved across restarts. Android Auto lists favorites and Collections in this order, and next " +
+                "and previous follow it. For your own order, use the reorder button on the Favorites screen.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        Text("Layout", style = MaterialTheme.typography.titleMedium)
+        NeuDropdownSelector(
+            label = prefs.layout.label,
+            active = true,
+            options = FavoritesLayout.entries.map { NeuMenuOption(it.label, it) },
+            modifier = Modifier.fillMaxWidth(),
+            fillAnchor = true,
+            onSelect = vm::setFavoritesLayout,
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        PlaybackSwitch("Show Recently Played", prefs.showRecents, vm::setShowRecents)
+        Text(
+            "The Recently Played list and recent stations in Quick Play on the Favorites screen.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Spacer(Modifier.height(28.dp))
+}
+
+@Composable
 private fun AndroidAutoSettings(vm: AppViewModel) {
     val prefs by vm.carPrefs.collectAsState()
     val favorites by vm.favorites.collectAsState()
@@ -697,7 +769,8 @@ private fun AndroidAutoSettings(vm: AppViewModel) {
         )
         Text(
             "Also applies to Bluetooth play buttons and \"Play Nipper FM\". Next and previous move " +
-                "through the chosen playlist. Collections appear under Playlists in the car.",
+                "through the chosen playlist, and start it when nothing is playing, for steering " +
+                "wheels without a Play button. Collections appear under Library in the car.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

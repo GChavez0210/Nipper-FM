@@ -83,6 +83,9 @@ import app.openradio.domain.EqPreset
 import app.openradio.domain.ExtInfOutcome
 import app.openradio.domain.ExternalNowPlayingEndpoint
 import app.openradio.domain.FailureKind
+import app.openradio.domain.FavoritesQuery
+import app.openradio.domain.PresetOrdering
+import app.openradio.domain.SavedStation
 import app.openradio.domain.HlsMetadataParser
 import app.openradio.domain.isHttpImageUrl
 import app.openradio.domain.NowPlayingResult
@@ -130,7 +133,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
@@ -309,6 +314,12 @@ class RadioService : MediaLibraryService() {
         val streamArtUrl: String?,
         val hasEmbeddedArt: Boolean,
         val preParsed: Boolean = false,
+        /**
+         * The APIC cover bytes themselves. ExoPlayer drops in-stream artwork from
+         * `Player.mediaMetadata` whenever the media item has an artwork URI (every station does),
+         * so the service carries the cover to the session through [TrackInfoPlayer.Enrichment].
+         */
+        val embeddedArt: ByteArray? = null,
     )
 
     private var latestTrackPacket: TrackPacket? = null
@@ -500,7 +511,13 @@ class RadioService : MediaLibraryService() {
                 publishExtras()
             }
         })
-        sessionPlayer = TrackInfoPlayer(castAdapter.player)
+        sessionPlayer = TrackInfoPlayer(
+            castAdapter.player,
+            idleSkip = object : TrackInfoPlayer.IdleSkip {
+                override fun shouldStart() = isIdleForSkip()
+                override fun start() = startFromIdleSkip()
+            },
+        )
 
         val activityIntent = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -597,6 +614,14 @@ class RadioService : MediaLibraryService() {
                 val layoutChanged = prefs.tiles != carPrefs.tiles
                 carPrefs = prefs
                 if (layoutChanged) notifyCarPlaylistsChanged(root = true)
+            }
+        }
+
+        // The Favorites sort also orders the car's favorites, Collections and presets fallback.
+        scope.launch {
+            prefsRepo.favoritesPrefs.map { it.sort }.distinctUntilChanged().drop(1).collect {
+                notifyCarHomeChanged()
+                notifyCarPlaylistsChanged(root = false)
             }
         }
 
@@ -1020,6 +1045,7 @@ class RadioService : MediaLibraryService() {
             var hasId3TitleFrame = false
             var hasId3TrackFrame = false
             var hasApic = false
+            var apicBytes: ByteArray? = null
             val customId3Frames = ArrayList<RawId3Frame>()
             for (i in 0 until metadata.length()) {
                 when (val entry = metadata.get(i)) {
@@ -1037,7 +1063,14 @@ class RadioService : MediaLibraryService() {
                         "TXXX" -> customId3Frames += RawId3Frame.Txxx(entry.description, entry.values)
                     }
                     is PrivFrame -> customId3Frames += RawId3Frame.Priv(entry.owner, entry.privateData)
-                    is ApicFrame -> hasApic = true
+                    is ApicFrame -> {
+                        hasApic = true
+                        // Prefer the front cover; skip covers too large to send to controllers.
+                        val usable = entry.pictureData.size in 1..MAX_EMBEDDED_ART_BYTES
+                        if (usable && (apicBytes == null || entry.pictureType == MediaMetadata.PICTURE_TYPE_FRONT_COVER)) {
+                            apicBytes = entry.pictureData
+                        }
+                    }
                 }
             }
             if (icy != null) {
@@ -1069,8 +1102,9 @@ class RadioService : MediaLibraryService() {
                     title = resolvedTrack?.title,
                     artist = effectiveArtist,
                     streamArtUrl = parsedCustom.artworkUrl,
-                    hasEmbeddedArt = resolvedTrack != null && hasApic && parsedCustom.artworkUrl == null,
+                    hasEmbeddedArt = resolvedTrack != null && apicBytes != null && parsedCustom.artworkUrl == null,
                     preParsed = true,
+                    embeddedArt = apicBytes.takeIf { resolvedTrack != null && parsedCustom.artworkUrl == null },
                 )
                 trackPacketUpdated = true
                 return
@@ -1086,14 +1120,15 @@ class RadioService : MediaLibraryService() {
                 val effectiveTitle = if (hasId3TitleFrame) id3Title else prev?.title
                 // A new TIT2 starts a new track, so an absent TPE1/APIC clears any previous artist/cover.
                 val effectiveArtist = if (hasId3TitleFrame) id3Artist else (id3Artist ?: prev?.artist)
-                val effectiveApic = if (hasId3TitleFrame) hasApic else (hasApic || prev?.hasEmbeddedArt == true)
+                val effectiveArt = if (hasId3TitleFrame) apicBytes else (apicBytes ?: prev?.embeddedArt)
                 latestTrackPacket = TrackPacket(
                     mediaId = mediaId,
                     title = effectiveTitle,
                     artist = effectiveArtist,
                     streamArtUrl = prev?.streamArtUrl?.takeUnless { hasId3TitleFrame || hasApic },
-                    hasEmbeddedArt = effectiveApic,
+                    hasEmbeddedArt = effectiveArt != null,
                     preParsed = !hasId3TitleFrame && prev?.preParsed == true,
+                    embeddedArt = effectiveArt,
                 )
                 trackPacketUpdated = true
             }
@@ -1462,6 +1497,7 @@ class RadioService : MediaLibraryService() {
             return
         }
         val streamArt = packet?.streamArtUrl?.toUri()
+        val embeddedArt = packet?.embeddedArt?.takeIf { packet.hasEmbeddedArt }
         val current = sessionPlayer.enrichment
         if (current != null &&
             current.mediaId == mediaId &&
@@ -1469,6 +1505,7 @@ class RadioService : MediaLibraryService() {
             current.rawArtist == rawArtist &&
             current.track == track &&
             current.clearEmbeddedArtwork == clearEmbedded &&
+            current.embeddedArtwork === embeddedArt &&
             enrichedStreamArtwork == streamArt
         ) return
         enrichedStreamArtwork = streamArt
@@ -1481,9 +1518,10 @@ class RadioService : MediaLibraryService() {
                 track = track,
                 artworkUri = streamArt,
                 clearEmbeddedArtwork = clearEmbedded,
+                embeddedArtwork = embeddedArt,
             ),
         )
-        val hasCurrentEmbeddedArt = meta.artworkData != null && !clearEmbedded
+        val hasCurrentEmbeddedArt = (meta.artworkData != null || embeddedArt != null) && !clearEmbedded
         if (streamArt != null || !playbackPrefs.trackArtwork || !track.isSong || hasCurrentEmbeddedArt) return
         artworkJob = scope.launch {
             // Confirm persisted preference on cold start before making any network request.
@@ -1554,7 +1592,7 @@ class RadioService : MediaLibraryService() {
 
     private suspend fun notifyCarPlaylistsChanged(root: Boolean) {
         val s = session ?: return
-        val favorites = repo.favoritesNow()
+        val favorites = favoritesNow()
         if (root) {
             s.notifyChildrenChanged(MediaIds.ROOT, 4, null)
             notifyCarHomeChanged()
@@ -1935,11 +1973,6 @@ class RadioService : MediaLibraryService() {
                     if (isCarController(controller, session)) buildCarMediaButtons() else buildPhoneMediaButtons(),
                 )
                 .build()
-        }
-
-        override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
-            publishExtras()
-            updateMediaButtonsFor(controller)
         }
 
         override fun onCustomCommand(
@@ -2386,7 +2419,7 @@ class RadioService : MediaLibraryService() {
             // unless the user has a saved favorite strongly matching the spoken query (e.g. "Podcast Radio").
             val spokenQuery = requested.requestMetadata.searchQuery
             if (!spokenQuery.isNullOrBlank() && VoiceRequestParser.parse(spokenQuery).action == VoiceAction.ResumePodcast) {
-                val favorites = repo.favoritesNow().map { it.station }
+                val favorites = favoritesNow().map { it.station }
                 val strongFavorite = VoiceMatch.bestScored(spokenQuery, favorites)
                     ?.takeIf { it.score >= VoiceMatch.STRONG_SCORE }
                 if (strongFavorite == null) {
@@ -2413,9 +2446,9 @@ class RadioService : MediaLibraryService() {
             // Queue the list the station came from so next/previous work on the lock screen,
             // the notification and in the car: a voice genre/country request, presets, recents,
             // favorites, or a car Countries/Genres folder.
-            val presets = repo.carPresetsNow()
+            val presets = carPresetsNow()
             val recents = repo.recentsNow()
-            val favorites = repo.favoritesNow().map { it.station }
+            val favorites = favoritesNow().map { it.station }
             val voiceQueue = resolved.queue?.takeIf { q -> q.any { it.id == station.id } }
             // A tap inside a car playlist queues that playlist.
             val browsedPlaylist = MediaIds.sourceFolder(requested.mediaId)
@@ -2457,13 +2490,73 @@ class RadioService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             isForPlayback: Boolean,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
-            recentResumablePodcastIfNewer()?.let { (ep, posMs) ->
-                val (queue, idx) = podcastShowQueue(ep, playable = isForPlayback)
-                return@future MediaSession.MediaItemsWithStartPosition(queue, idx, posMs)
+            resumptionItems(isForPlayback) ?: throw UnsupportedOperationException("Nothing to resume")
+        }
+
+        override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
+            publishExtras()
+            updateMediaButtonsFor(controller)
+            if (isCarController(controller, session)) preloadCarQueue()
+        }
+    }
+
+    /**
+     * What a bare Play resumes: an in-progress podcast when it is newer, otherwise the steering-wheel
+     * queue (Settings → Android Auto). Null when there is nothing to resume yet.
+     */
+    private suspend fun resumptionItems(playable: Boolean): MediaSession.MediaItemsWithStartPosition? {
+        recentResumablePodcastIfNewer()?.let { (ep, posMs) ->
+            val (queue, idx) = podcastShowQueue(ep, playable = playable)
+            return MediaSession.MediaItemsWithStartPosition(queue, idx, posMs)
+        }
+        val queue = wheelQueue() ?: return null
+        val items = queue.stations.map { it.toMediaItem(playable = playable) }
+        return MediaSession.MediaItemsWithStartPosition(items, queue.startIndex, C.TIME_UNSET)
+    }
+
+    /**
+     * When the car connects to an empty player, queue what Play would start without preparing it.
+     * The car then shows that station instead of a blank screen and enables next/previous, and no
+     * audio or network starts until the driver presses a button.
+     */
+    private fun preloadCarQueue() {
+        if (isCastingRemote || activePlayer.mediaItemCount > 0) return
+        scope.launch {
+            val resume = runCatching { resumptionItems(playable = true) }.getOrNull() ?: return@launch
+            // Something may have started while the queue was being built.
+            if (isCastingRemote || activePlayer.mediaItemCount > 0) return@launch
+            activePlayer.setMediaItems(resume.mediaItems, resume.startIndex, resume.startPositionMs)
+            logEvent("Android Auto", "Queued what Play resumes; nothing plays until a button is pressed")
+        }
+    }
+
+    /** No audio is wanted yet, so a skip should start playback (see [TrackInfoPlayer.IdleSkip]). */
+    private fun isIdleForSkip(): Boolean =
+        IdleSkipRule.startsPlayback(
+            isCastingRemote = isCastingRemote,
+            playbackState = activePlayer.playbackState,
+            hasError = activePlayer.playerError != null,
+            playWhenReady = activePlayer.playWhenReady,
+        )
+
+    /**
+     * Next or previous pressed while idle (steering wheels without a Play button): start what is
+     * queued, as Play would, or the resume queue when nothing is.
+     */
+    private fun startFromIdleSkip() {
+        // Runs after the session finishes dispatching the skip, never inside the player call.
+        scope.launch(Dispatchers.Main) {
+            if (!isIdleForSkip()) return@launch
+            if (activePlayer.mediaItemCount == 0) {
+                val resume = runCatching { resumptionItems(playable = true) }.getOrNull() ?: return@launch
+                if (!isIdleForSkip()) return@launch
+                if (activePlayer.mediaItemCount == 0) {
+                    activePlayer.setMediaItems(resume.mediaItems, resume.startIndex, resume.startPositionMs)
+                }
             }
-            val queue = wheelQueue() ?: throw UnsupportedOperationException("Nothing to resume")
-            val items = queue.stations.map { it.toMediaItem(playable = isForPlayback) }
-            MediaSession.MediaItemsWithStartPosition(items, queue.startIndex, C.TIME_UNSET)
+            logEvent("Skip while idle", "Next or previous started playback")
+            activePlayer.prepare()
+            activePlayer.play()
         }
     }
 
@@ -2501,7 +2594,7 @@ class RadioService : MediaLibraryService() {
             return wheelQueue()?.let { Resolution(it.current, it.stations) }
         }
         // "Made in Germany Radio" or "Jazz" saved as favorites should not turn into a category.
-        val favorites = repo.favoritesNow().map { it.station }
+        val favorites = favoritesNow().map { it.station }
         VoiceMatch.bestScored(query, favorites)
             ?.takeIf { it.score >= VoiceMatch.STRONG_SCORE }
             ?.let { return Resolution(it.station, favorites) }
@@ -2520,12 +2613,22 @@ class RadioService : MediaLibraryService() {
         return Resolution(pick)
     }
 
+    /**
+     * Favorites in the order chosen on the Favorites screen (Name, Custom order, ...). Every car
+     * list and queue uses this, so the car matches the phone and next/previous follow it.
+     */
+    private suspend fun favoritesNow(): List<SavedStation> =
+        FavoritesQuery.apply(repo.favoritesNow(), "", prefsRepo.favoritesPrefs.first().sort)
+
+    /** Car presets; with nothing pinned this falls back to the favorites in the chosen order. */
+    private suspend fun carPresetsNow(): List<Station> = PresetOrdering.carPresets(favoritesNow())
+
     /** Stations in a car playlist folder (All favorites or a Collection), or null for other folders. */
     private suspend fun playlistStations(folderId: String): List<Station>? {
         val name = MediaIds.playlistName(folderId)
         return when {
-            folderId == MediaIds.ALL_FAVORITES -> repo.favoritesNow().map { it.station }
-            name != null -> CarPlaylists.collection(repo.favoritesNow(), name)
+            folderId == MediaIds.ALL_FAVORITES -> favoritesNow().map { it.station }
+            name != null -> CarPlaylists.collection(favoritesNow(), name)
             else -> null
         }
     }
@@ -2534,8 +2637,8 @@ class RadioService : MediaLibraryService() {
     private suspend fun wheelQueue(): CarQueue? = CarPlaylists.wheelQueue(
         start = prefsRepo.carPrefs.first().wheelStart,
         recents = repo.recentsNow(),
-        presets = repo.carPresetsNow(),
-        favorites = repo.favoritesNow(),
+        presets = carPresetsNow(),
+        favorites = favoritesNow(),
     )
 
     /** Search results for the car's search screen: category lists or matching stations. */
@@ -2551,7 +2654,7 @@ class RadioService : MediaLibraryService() {
     /** Favorites in the category first (the user's taste), then the directory's popular stations. */
     private suspend fun voiceCategory(tag: String?, countryCode: String?): List<Station> {
         val normTag = tag?.let(VoiceMatch::normalize)
-        val saved = repo.favoritesNow().map { it.station }.filter { s ->
+        val saved = favoritesNow().map { it.station }.filter { s ->
             (normTag == null || s.tags.any { VoiceMatch.normalize(it) == normTag }) &&
                 (countryCode == null || s.countryCode.equals(countryCode, ignoreCase = true))
         }
@@ -2571,7 +2674,7 @@ class RadioService : MediaLibraryService() {
             countryLookedUp = true
             detectedCountry = runCatching { container.countryLocator.detectCountryCode() }.getOrNull()
         }
-        val fromFavorites = repo.favoritesNow()
+        val fromFavorites = favoritesNow()
             .mapNotNull { it.station.countryCode?.uppercase()?.takeIf { c -> c.length == 2 } }
             .groupingBy { it }.eachCount()
             .entries.sortedByDescending { it.value }.take(3).map { it.key }
@@ -2599,7 +2702,7 @@ class RadioService : MediaLibraryService() {
      */
     private suspend fun searchStations(rawQuery: String, countryCode: String? = null): List<Station> {
         val q = VoiceMatch.cleanQuery(rawQuery).ifEmpty { rawQuery }
-        val favorites = repo.favoritesNow().map { it.station }
+        val favorites = favoritesNow().map { it.station }
         val saved = favorites
             .map { it to VoiceMatch.score(q, it.name) }
             .filter { it.second >= VoiceMatch.MIN_SCORE }
@@ -2623,8 +2726,8 @@ class RadioService : MediaLibraryService() {
 
     private suspend fun buildCarHomeChildren(): List<MediaItem> {
         val items = mutableListOf<MediaItem>()
-        val presets = repo.carPresetsNow()
-        val favorites = repo.favoritesNow().map { it.station }
+        val presets = carPresetsNow()
+        val favorites = favoritesNow().map { it.station }
         val topStations = presets.ifEmpty { favorites.take(6) }
         val topGroup = if (presets.isNotEmpty()) "Car Presets" else "Favorites"
         topStations.forEach { st ->
@@ -2648,7 +2751,7 @@ class RadioService : MediaLibraryService() {
 
     private suspend fun buildCarLibraryChildren(tiles: Boolean): List<MediaItem> {
         val items = mutableListOf<MediaItem>()
-        val favorites = repo.favoritesNow()
+        val favorites = favoritesNow()
         if (favorites.isNotEmpty()) {
             items += folder(
                 id = MediaIds.ALL_FAVORITES,
@@ -2950,7 +3053,7 @@ class RadioService : MediaLibraryService() {
     }
 
     private suspend fun pickSurpriseResolution(): Resolution? {
-        val favorites = repo.favoritesNow().map { it.station }
+        val favorites = favoritesNow().map { it.station }
         val recents = repo.recentsNow()
         val recentIds = recents.take(6).map { it.id }
         val currentId = activePlayer.currentMediaItem?.mediaId?.let(MediaIds::stationId)
@@ -3161,6 +3264,9 @@ class RadioService : MediaLibraryService() {
         private const val EXTERNAL_NOW_PLAYING_POLL_MS = 20_000L
         private const val SONG_IDENTIFY_FOCUS_GRACE_MS = 15_000L
         private const val MAX_METADATA_LOGS_PER_STATION = 6
+
+        /** Embedded covers above this are skipped (the iTunes lookup runs instead): they travel over session IPC. */
+        private const val MAX_EMBEDDED_ART_BYTES = 512 * 1024
         private const val CAR_LIST_SIZE = 40
         private const val MAX_CAR_COUNTRIES = 12
         private val CAR_PODCAST_SPEEDS = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f, 0.75f)

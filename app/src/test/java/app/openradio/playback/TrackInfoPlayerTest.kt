@@ -10,8 +10,12 @@ import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
 import app.openradio.domain.Station
 import app.openradio.domain.TrackInfo
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -60,6 +64,116 @@ class TrackInfoPlayerTest {
                 ),
             )
             .build()
+    }
+
+    /** A queue player that records the skips it receives. Advertises skips only with items, like ExoPlayer. */
+    private class QueuePlayer(
+        private val items: List<MediaItem>,
+        private val playbackState: Int,
+    ) : SimpleBasePlayer(Looper.getMainLooper()) {
+        val seekCommands = mutableListOf<Int>()
+
+        override fun getState(): State {
+            val commands = Player.Commands.Builder()
+                .addAll(COMMAND_GET_TIMELINE, COMMAND_GET_CURRENT_MEDIA_ITEM, COMMAND_GET_METADATA, COMMAND_GET_TRACKS)
+            if (items.isNotEmpty()) {
+                commands.addAll(
+                    COMMAND_SEEK_TO_NEXT,
+                    COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    COMMAND_SEEK_TO_PREVIOUS,
+                    COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                )
+            }
+            return State.Builder()
+                .setAvailableCommands(commands.build())
+                .setPlaylist(
+                    items.mapIndexed { i, item ->
+                        MediaItemData.Builder("uid-$i").setMediaItem(item).setMediaMetadata(item.mediaMetadata).build()
+                    },
+                )
+                .setPlaybackState(playbackState)
+                .build()
+        }
+
+        override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+            seekCommands += seekCommand
+            return Futures.immediateVoidFuture()
+        }
+    }
+
+    private class FakeIdleSkip(var idle: Boolean) : TrackInfoPlayer.IdleSkip {
+        var starts = 0
+        override fun shouldStart() = idle
+        override fun start() {
+            starts++
+        }
+    }
+
+    private val stationB = station.copy(id = "st-2", name = "Radio Two")
+
+    @Test
+    fun emptyIdlePlayerEnablesNextAndPreviousAndBothStartPlayback() {
+        val skip = FakeIdleSkip(idle = true)
+        val player = TrackInfoPlayer(QueuePlayer(emptyList(), Player.STATE_IDLE), skip)
+
+        assertTrue(player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+        assertTrue(player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+        player.seekToNext()
+        player.seekToPrevious()
+        player.seekToNextMediaItem()
+        assertEquals(3, skip.starts)
+    }
+
+    @Test
+    fun idleQueueStartsInsteadOfMovingToAnotherStation() {
+        val fake = QueuePlayer(
+            listOf(station.toMediaItem(playable = true), stationB.toMediaItem(playable = true)),
+            Player.STATE_IDLE,
+        )
+        val skip = FakeIdleSkip(idle = true)
+        val player = TrackInfoPlayer(fake, skip)
+
+        player.seekToNext()
+        assertEquals(1, skip.starts)
+        assertTrue(fake.seekCommands.isEmpty())
+    }
+
+    @Test
+    fun skipWhilePlayingOrPausedStillMovesThroughTheQueue() {
+        val fake = QueuePlayer(
+            listOf(station.toMediaItem(playable = true), stationB.toMediaItem(playable = true)),
+            Player.STATE_READY,
+        )
+        val skip = FakeIdleSkip(idle = false)
+        val player = TrackInfoPlayer(fake, skip)
+
+        player.seekToNext()
+        assertEquals(0, skip.starts)
+        assertEquals(listOf(Player.COMMAND_SEEK_TO_NEXT), fake.seekCommands)
+    }
+
+    @Test
+    fun emptyPlayerKeepsSkipDisabledWhenSkipShouldNotStart() {
+        val skip = FakeIdleSkip(idle = false)
+        val player = TrackInfoPlayer(QueuePlayer(emptyList(), Player.STATE_IDLE), skip)
+        assertFalse(player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+
+        val plain = TrackInfoPlayer(QueuePlayer(emptyList(), Player.STATE_IDLE))
+        assertFalse(plain.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+    }
+
+    @Test
+    fun idleSkipRuleOnlyStartsAnIdleHealthyLocalPlayer() {
+        assertTrue(IdleSkipRule.startsPlayback(false, Player.STATE_IDLE, hasError = false, playWhenReady = false))
+        // A failed station: next must move past it.
+        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_IDLE, hasError = true, playWhenReady = false))
+        // Paused or playing: next changes station as before.
+        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_READY, hasError = false, playWhenReady = false))
+        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_BUFFERING, hasError = false, playWhenReady = true))
+        // Idle but already asked to play (e.g. waiting for Wi-Fi): leave it alone.
+        assertFalse(IdleSkipRule.startsPlayback(false, Player.STATE_IDLE, hasError = false, playWhenReady = true))
+        // Casting: the Cast device owns its queue.
+        assertFalse(IdleSkipRule.startsPlayback(true, Player.STATE_IDLE, hasError = false, playWhenReady = false))
     }
 
     @Test
@@ -191,6 +305,63 @@ class TrackInfoPlayerTest {
         val meta = player.mediaMetadata
         org.junit.Assert.assertArrayEquals(apic, meta.artworkData)
         assertEquals(item.mediaMetadata.artworkUri, meta.artworkUri)
+    }
+
+    @Test
+    fun streamCoverFromEnrichmentShowsEvenThoughThePlayerDroppedIt() {
+        // ExoPlayer drops in-stream APIC when the item has an artwork URI: the base has no bytes.
+        val item = station.toMediaItem(playable = true)
+        val fake = FakePlayer(item, item.mediaMetadata)
+        val player = TrackInfoPlayer(fake)
+        val apic = byteArrayOf(9, 8, 7, 6)
+
+        player.updateEnrichment(
+            TrackInfoPlayer.Enrichment(
+                mediaId = item.mediaId,
+                rawTitle = "",
+                rawArtist = "",
+                track = TrackInfo("Song", "Artist"),
+                artworkUri = "https://cdn.example.com/lookup.jpg".toUri(),
+                clearEmbeddedArtwork = false,
+                embeddedArtwork = apic,
+            ),
+        )
+
+        val meta = player.mediaMetadata
+        org.junit.Assert.assertArrayEquals(apic, meta.artworkData)
+        assertEquals(MediaMetadata.PICTURE_TYPE_FRONT_COVER, meta.artworkDataType)
+        // The embedded cover wins: a looked-up URL must not replace the item's artwork URI.
+        assertEquals(item.mediaMetadata.artworkUri, meta.artworkUri)
+    }
+
+    @Test
+    fun streamCoverIsNotAppliedWhenClearedOrWithoutATrack() {
+        val item = station.toMediaItem(playable = true)
+        val apic = byteArrayOf(1, 1, 1)
+        val cleared = TrackInfoPlayer(FakePlayer(item, item.mediaMetadata))
+        cleared.updateEnrichment(
+            TrackInfoPlayer.Enrichment(
+                mediaId = item.mediaId,
+                rawTitle = "",
+                rawArtist = "",
+                track = TrackInfo("Next", "Artist"),
+                clearEmbeddedArtwork = true,
+                embeddedArtwork = apic,
+            ),
+        )
+        assertNull(cleared.mediaMetadata.artworkData)
+
+        val noTrack = TrackInfoPlayer(FakePlayer(item, item.mediaMetadata))
+        noTrack.updateEnrichment(
+            TrackInfoPlayer.Enrichment(
+                mediaId = item.mediaId,
+                rawTitle = "",
+                rawArtist = "",
+                track = null,
+                embeddedArtwork = apic,
+            ),
+        )
+        assertNull(noTrack.mediaMetadata.artworkData)
     }
 
     @Test

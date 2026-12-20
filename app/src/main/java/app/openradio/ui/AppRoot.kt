@@ -104,7 +104,7 @@ private object Routes {
 @Composable
 fun AppRoot(vm: AppViewModel) {
     val nav = rememberNavController()
-    var homeTab by rememberSaveable { mutableIntStateOf(0) }
+    var homeTab by rememberSaveable { mutableIntStateOf(vm.favoritesPrefs.value.startTab.tabIndex) }
     val snackbar = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {

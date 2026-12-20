@@ -54,7 +54,13 @@ class MainActivity : ComponentActivity() {
         val initial = runBlocking { container.preferences.appearance.first() }
         val vm = ViewModelProvider(
             this,
-            viewModelFactory { initializer { AppViewModel(container, initial) } },
+            viewModelFactory {
+                initializer {
+                    // The same store is already loaded; this lets the first frame open the chosen start tab.
+                    val favoritesPrefs = runBlocking { container.preferences.favoritesPrefs.first() }
+                    AppViewModel(container, initial, favoritesPrefs)
+                }
+            },
         )[AppViewModel::class.java]
         viewModel = vm
         handleShortcutIntent(intent, vm)

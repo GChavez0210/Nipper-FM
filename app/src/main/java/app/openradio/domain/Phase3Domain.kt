@@ -9,17 +9,45 @@ import kotlin.math.pow
 
 // ---- Favorites search & sorting ------------------------------------------------------------
 
+/** Stored by [name]; keep entry names stable. */
 enum class FavoriteSort(val label: String) {
     RecentlyAdded("Recently added"),
     Name("Name"),
     Country("Country"),
     RecentlyPlayed("Recently played"),
+    Custom("Custom order"),
 }
+
+/** The Home tab the app opens on. [tabIndex] matches the dock order. Stored by [name]. */
+enum class StartTab(val label: String, val tabIndex: Int) {
+    Explore("Explore", 0),
+    Favorites("Favorites", 1),
+    Podcasts("Podcasts", 2),
+}
+
+/** How saved stations are drawn on the Favorites screen. Stored by [name]. */
+enum class FavoritesLayout(val label: String) {
+    List("List"),
+    Grid("Grid"),
+}
+
+/**
+ * Favorites screen preferences. [sort] also orders favorites and Collections in Android Auto,
+ * and the queue that next and previous step through.
+ */
+data class FavoritesPrefs(
+    val sort: FavoriteSort = FavoriteSort.RecentlyAdded,
+    val startTab: StartTab = StartTab.Explore,
+    val showRecents: Boolean = true,
+    val layout: FavoritesLayout = FavoritesLayout.List,
+)
 
 object FavoritesQuery {
     /**
      * Filters [favorites] by [query] (name, location, country code and tags, case-insensitive) and
      * orders them by [sort]. [RecentlyAdded] keeps the incoming order, which is newest-favorited first.
+     * [FavoriteSort.Custom] uses each station's [SavedStation.favoriteOrder]; stations never placed (new
+     * favorites) come first, newest first, so they are easy to find and drag into place.
      */
     fun apply(favorites: List<SavedStation>, query: String, sort: FavoriteSort): List<SavedStation> {
         val q = query.trim()
@@ -27,6 +55,10 @@ object FavoritesQuery {
         val byName = compareBy<SavedStation, String>(String.CASE_INSENSITIVE_ORDER) { it.station.name.trim() }
         return when (sort) {
             FavoriteSort.RecentlyAdded -> matching
+            // Stable sort: unplaced stations keep their incoming (newest-first) order.
+            FavoriteSort.Custom -> matching.sortedWith(
+                compareBy<SavedStation> { it.favoriteOrder != null }.thenBy { it.favoriteOrder ?: 0 },
+            )
             FavoriteSort.Name -> matching.sortedWith(byName)
             FavoriteSort.Country -> matching.sortedWith(
                 // Stations without a country go last.
@@ -47,6 +79,32 @@ object FavoritesQuery {
             state?.contains(q, ignoreCase = true) == true ||
             countryCode?.equals(q, ignoreCase = true) == true ||
             tags.any { it.contains(q, ignoreCase = true) }
+}
+
+object FavoriteReorder {
+    /** Moves the item at [from] to index [to] (clamped); returns the same list when nothing moves. */
+    fun <T> move(items: List<T>, from: Int, to: Int): List<T> {
+        if (from !in items.indices) return items
+        val target = to.coerceIn(0, items.lastIndex)
+        if (target == from) return items
+        val mutable = items.toMutableList()
+        mutable.add(target, mutable.removeAt(from))
+        return mutable
+    }
+
+    /**
+     * The full custom order after the user rearranged [visible], a subset of [all] ids (for
+     * example one Collection). Ids not in [visible] keep their slots; the visible ids fill the
+     * slots they held before, in their new order. Unknown ids in [visible] are ignored.
+     */
+    fun merge(all: List<String>, visible: List<String>): List<String> {
+        val known = all.toHashSet()
+        val ordered = visible.filter { it in known }.distinct()
+        if (ordered.isEmpty()) return all
+        val members = ordered.toHashSet()
+        val queue = ArrayDeque(ordered)
+        return all.map { id -> if (id in members) queue.removeFirstOrNull() ?: id else id }
+    }
 }
 
 // ---- Per-station volume trim ---------------------------------------------------------------

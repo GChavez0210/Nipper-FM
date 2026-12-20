@@ -17,6 +17,9 @@ import app.openradio.domain.BackupPayload
 import app.openradio.domain.BackupStationRecord
 import app.openradio.domain.CustomStreamBuilder
 import app.openradio.domain.FavoriteGroupDefaults
+import app.openradio.domain.FavoriteReorder
+import app.openradio.domain.FavoriteSort
+import app.openradio.domain.FavoritesQuery
 import app.openradio.domain.OnAirEntry
 import app.openradio.domain.PresetOrdering
 import app.openradio.domain.SavedStation
@@ -263,6 +266,17 @@ class StationRepository(
         writePins(PresetOrdering.move(currentPins(), from, to))
     }
 
+    // ---- Custom favorites order -------------------------------------------------------------
+
+    /**
+     * Saves [orderedIds] (a full or partial favorites list, e.g. one Collection) as the custom
+     * order. A partial list rearranges only those stations within the slots they already held.
+     */
+    suspend fun saveFavoriteOrder(orderedIds: List<String>) = db.withTransaction {
+        val current = FavoritesQuery.apply(favoritesNow(), "", FavoriteSort.Custom).map { it.station.id }
+        FavoriteReorder.merge(current, orderedIds).forEachIndexed { index, id -> dao.setFavoriteOrder(id, index) }
+    }
+
     // ---- Recents & Stream URLs --------------------------------------------------------------
 
     /** Called once playback has actually started. Keeps a deduplicated, bounded recents list and clears any failed flag. */
@@ -456,6 +470,12 @@ class StationRepository(
                 groupName = mergedGroups.firstOrNull(),
                 lastPlayedAt = saved.lastPlayedAt ?: existing?.lastPlayedAt,
                 customLogoUrl = effectiveLogo,
+                // A merge keeps the device's own order; imported newcomers start unplaced.
+                favoriteOrder = when {
+                    !isFav -> null
+                    replace -> saved.favoriteOrder
+                    else -> existing?.favoriteOrder
+                },
             )
             dao.upsert(entity)
             dao.clearStationGroups(saved.station.id)

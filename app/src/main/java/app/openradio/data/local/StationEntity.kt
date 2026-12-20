@@ -48,6 +48,8 @@ data class StationEntity(
     val volumeTrimDb: Int = 0,
     /** Optional user-supplied custom logo URL or local `file://` URI. */
     val customLogoUrl: String? = null,
+    /** Position in the user's custom favorites order, or null when never placed. */
+    val favoriteOrder: Int? = null,
 )
 
 /** Many-to-many membership join table linking a station to one or more Collections. */
@@ -120,6 +122,7 @@ fun StationEntity.toSaved(groups: List<String>? = null): SavedStation {
         groupName = resolved.firstOrNull(),
         failedLastAttempt = failedLastAttempt,
         groupNames = resolved,
+        favoriteOrder = favoriteOrder,
     )
 }
 
@@ -138,6 +141,7 @@ fun Station.toEntity(existing: StationEntity? = null) = StationEntity(
     failedLastAttempt = existing?.failedLastAttempt ?: false,
     volumeTrimDb = existing?.volumeTrimDb ?: 0,
     customLogoUrl = customLogoUrl ?: existing?.customLogoUrl,
+    favoriteOrder = existing?.favoriteOrder,
 )
 
 @Dao
@@ -169,8 +173,14 @@ interface StationDao {
     @Query("UPDATE stations SET isFavorite = 1, favoritedAt = :now WHERE id = :id")
     suspend fun markFavorite(id: String, now: Long)
 
-    @Query("UPDATE stations SET isFavorite = 0, favoritedAt = NULL, pinnedOrder = NULL, groupName = NULL WHERE id = :id")
+    @Query(
+        "UPDATE stations SET isFavorite = 0, favoritedAt = NULL, pinnedOrder = NULL, groupName = NULL, " +
+            "favoriteOrder = NULL WHERE id = :id",
+    )
     suspend fun clearFavorite(id: String)
+
+    @Query("UPDATE stations SET favoriteOrder = :order WHERE id = :id AND isFavorite = 1")
+    suspend fun setFavoriteOrder(id: String, order: Int)
 
     @Query("UPDATE stations SET lastPlayedAt = :now WHERE id = :id")
     suspend fun markPlayed(id: String, now: Long)
@@ -316,7 +326,7 @@ interface StationDao {
         PodcastFeedAliasEntity::class,
         PodcastEpisodeProgressEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -437,6 +447,13 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS index_podcast_episode_progress_lastPlayedAt " +
                         "ON podcast_episode_progress(lastPlayedAt)",
                 )
+            }
+        }
+
+        /** Custom favorites order (drag and drop). Existing favorites start unplaced. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE stations ADD COLUMN favoriteOrder INTEGER")
             }
         }
     }

@@ -3,6 +3,8 @@ package app.openradio.ui.favorites
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.HeartBroken
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -53,12 +59,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.openradio.domain.FavoriteSort
+import app.openradio.domain.FavoritesLayout
 import app.openradio.domain.FavoritesQuery
 import app.openradio.domain.PresetOrdering
 import app.openradio.domain.SavedStation
@@ -75,6 +87,7 @@ import app.openradio.ui.components.NipperTopBar
 import app.openradio.ui.components.PinButton
 import app.openradio.ui.components.SectionHeader
 import app.openradio.ui.components.StationArt
+import app.openradio.ui.components.StationCover
 import app.openradio.ui.components.StationLogoDialog
 import app.openradio.ui.components.StationRow
 import app.openradio.ui.theme.LocalNeumorphicStyle
@@ -107,7 +120,14 @@ fun FavoritesScreen(
     var showNewGroupDialog by remember { mutableStateOf(false) }
     var showCustomStreamDialog by remember { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var sort by rememberSaveable { mutableStateOf(FavoriteSort.RecentlyAdded) }
+    var showReorderSheet by remember { mutableStateOf(false) }
+    val favoritesPrefs by vm.favoritesPrefs.collectAsState()
+    // Saved, so the chosen order survives restarts and also orders the favorites in Android Auto.
+    val sort = favoritesPrefs.sort
+    val gridLayout = favoritesPrefs.layout == FavoritesLayout.Grid
+    val visibleRecents = if (favoritesPrefs.showRecents) recents else emptyList()
+    val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
+    val gridColumns = ((windowWidthDp - 32) / GRID_TILE_MIN_DP).coerceIn(3, 8)
 
     val pinned = remember(favorites) {
         favorites.filter { it.pinnedOrder != null }.sortedBy { it.pinnedOrder }
@@ -119,8 +139,8 @@ fun FavoritesScreen(
         FavoritesQuery.apply(inScope, searchQuery, sort)
     }
 
-    val quickAccess = remember(pinned, recents, favorites) {
-        (pinned + recents + favorites)
+    val quickAccess = remember(pinned, visibleRecents, favorites) {
+        (pinned + visibleRecents + favorites)
             .distinctBy { it.station.id }
             .take(4)
     }
@@ -130,6 +150,17 @@ fun FavoritesScreen(
             title = "Favorites",
             actions = {
                 if (favorites.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            vm.setFavoritesLayout(if (gridLayout) FavoritesLayout.List else FavoritesLayout.Grid)
+                        },
+                    ) {
+                        Icon(
+                            if (gridLayout) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                            contentDescription = if (gridLayout) "Show favorites as a list" else "Show favorites as a grid",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     IconButton(onClick = { showCarPresetsSheet = true }) {
                         Icon(
                             Icons.Filled.DirectionsCar,
@@ -155,7 +186,7 @@ fun FavoritesScreen(
             },
         )
 
-        if (favorites.isEmpty() && recents.isEmpty()) {
+        if (favorites.isEmpty() && visibleRecents.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 MessagePanel(
                     "No favorites yet",
@@ -186,8 +217,21 @@ fun FavoritesScreen(
                         active = sort != FavoriteSort.RecentlyAdded,
                         leadingIcon = Icons.AutoMirrored.Filled.Sort,
                         options = FavoriteSort.entries.map { NeuMenuOption(it.label, it) },
-                        onSelect = { sort = it },
+                        onSelect = vm::setFavoriteSort,
                     )
+                    if (favorites.size >= 2) {
+                        IconButton(onClick = { showReorderSheet = true }) {
+                            Icon(
+                                Icons.Filled.SwapVert,
+                                contentDescription = "Reorder favorites",
+                                tint = if (sort == FavoriteSort.Custom) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
                 }
 
                 // One-tap horizontal Collections pill strip
@@ -300,6 +344,29 @@ fun FavoritesScreen(
                                 "Open a station's menu (⋮) to assign it to this collection.",
                             )
                         }
+                    } else if (gridLayout) {
+                        val rows = filteredFavorites.chunked(gridColumns)
+                        items(rows, key = { row -> "fav-row-" + row.first().station.id }) { row ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                row.forEach { saved ->
+                                    FavoriteGridTile(
+                                        saved = saved,
+                                        isCurrent = saved.station.id == currentStationId,
+                                        isPlaying = isPlaying,
+                                        failed = saved.failedLastAttempt || saved.station.id in failedIds,
+                                        onClick = { vm.play(saved.station) },
+                                        onOptions = { actionSheetStation = saved },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                repeat(gridColumns - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
                     } else {
                         itemsIndexed(filteredFavorites, key = { _, s -> "fav-" + s.station.id }) { _, saved ->
                             StationRow(
@@ -328,9 +395,9 @@ fun FavoritesScreen(
                     }
                 }
 
-                if (recents.isNotEmpty() && searchQuery.isBlank() && selectedGroup == null) {
+                if (visibleRecents.isNotEmpty() && searchQuery.isBlank() && selectedGroup == null) {
                     item(key = "recents-header") { SectionHeader("Recently Played") }
-                    itemsIndexed(recents, key = { _, s -> "rec-" + s.station.id }) { _, saved ->
+                    itemsIndexed(visibleRecents, key = { _, s -> "rec-" + s.station.id }) { _, saved ->
                         StationRow(
                             station = saved.station,
                             isFavorite = saved.isFavorite,
@@ -410,8 +477,32 @@ fun FavoritesScreen(
                         editingStationLogo = saved.station
                     },
                 )
+                SheetActionRow(
+                    icon = Icons.Filled.HeartBroken,
+                    label = "Remove from favorites",
+                    subtitle = "Also removes it from collections and car presets",
+                    onClick = {
+                        vm.toggleFavorite(saved.station)
+                        actionSheetStation = null
+                    },
+                )
             }
         }
+    }
+
+    if (showReorderSheet) {
+        val group = selectedGroup
+        // Start from what is on screen; saving makes it the custom order.
+        val scoped = favorites.filter { group == null || it.inCollection(group) }
+        ReorderFavoritesSheet(
+            title = if (group == null) "Reorder favorites" else "Reorder $group",
+            stations = FavoritesQuery.apply(scoped, "", sort),
+            onSave = { ids ->
+                vm.saveFavoriteOrder(ids)
+                showReorderSheet = false
+            },
+            onDismiss = { showReorderSheet = false },
+        )
     }
 
     // Dedicated Android Auto Car Presets sheet
@@ -488,6 +579,78 @@ fun FavoritesScreen(
             vm = vm,
             initialGroup = selectedGroup,
             onDismiss = { showCustomStreamDialog = false },
+        )
+    }
+}
+
+private const val GRID_TILE_MIN_DP = 104
+
+/** A favorite in the grid layout: tap plays, long-press (or the TalkBack action) opens its options. */
+@Composable
+private fun FavoriteGridTile(
+    saved: SavedStation,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    failed: Boolean,
+    onClick: () -> Unit,
+    onOptions: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .combinedClickable(
+                onClickLabel = "Play",
+                onLongClickLabel = "Options",
+                onLongClick = onOptions,
+                onClick = onClick,
+            )
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .then(if (isCurrent) Modifier.border(2.dp, accent, shape) else Modifier),
+        ) {
+            StationCover(saved.station, Modifier.fillMaxSize(), cornerRadius = 16.dp)
+            if (isCurrent && isPlaying) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(accent),
+                )
+            }
+            if (failed) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.error),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = saved.station.name,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+            color = if (isCurrent) accent else MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { if (failed) stateDescription = "Failed last attempt" },
         )
     }
 }
