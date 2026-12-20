@@ -33,8 +33,8 @@ android {
         applicationId = "app.nipperfm"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.10.1"
+        versionCode = 15
+        versionName = "0.10.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -102,6 +102,14 @@ android {
 
 ksp {
     arg("room.generateKotlin", "true")
+}
+
+// SleepSoundCatalogTest reads the files from src/main at runtime, not from the test classpath.
+val sleepCatalogInputs = files("src/main/assets/sleep_sounds.json", fileTree("src/main/res/raw") {
+    include("sleep_*.ogg")
+})
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    inputs.files(sleepCatalogInputs).withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
 }
 
 // A Play Store build without the billing key would show the badge as unavailable to everyone.
