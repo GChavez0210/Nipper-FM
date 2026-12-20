@@ -13,6 +13,10 @@ import app.openradio.domain.BufferProfile
 import app.openradio.domain.CarPrefs
 import app.openradio.domain.WheelStart
 import app.openradio.domain.EqPreset
+import app.openradio.domain.FavoriteSort
+import app.openradio.domain.FavoritesLayout
+import app.openradio.domain.FavoritesPrefs
+import app.openradio.domain.StartTab
 import app.openradio.domain.PlaybackPrefs
 import app.openradio.domain.SupportPromptPolicy
 import app.openradio.ui.theme.Accent
@@ -80,6 +84,25 @@ class PreferencesRepository internal constructor(
 
     suspend fun setCarTiles(enabled: Boolean) = store.edit { it[carTilesKey] = enabled }
     suspend fun setWheelStart(start: WheelStart) = store.edit { it[wheelStartKey] = start.key }
+
+    private val favoriteSortKey = stringPreferencesKey("favorite_sort")
+    private val startTabKey = stringPreferencesKey("start_tab")
+    private val showRecentsKey = booleanPreferencesKey("favorites_show_recents")
+    private val favoritesLayoutKey = stringPreferencesKey("favorites_layout")
+
+    val favoritesPrefs: Flow<FavoritesPrefs> = store.data.map { p ->
+        FavoritesPrefs(
+            sort = p[favoriteSortKey].toEnum(FavoriteSort.RecentlyAdded),
+            startTab = p[startTabKey].toEnum(StartTab.Explore),
+            showRecents = p[showRecentsKey] ?: true,
+            layout = p[favoritesLayoutKey].toEnum(FavoritesLayout.List),
+        )
+    }
+
+    suspend fun setFavoriteSort(sort: FavoriteSort) = store.edit { it[favoriteSortKey] = sort.name }
+    suspend fun setStartTab(tab: StartTab) = store.edit { it[startTabKey] = tab.name }
+    suspend fun setShowRecents(show: Boolean) = store.edit { it[showRecentsKey] = show }
+    suspend fun setFavoritesLayout(layout: FavoritesLayout) = store.edit { it[favoritesLayoutKey] = layout.name }
 
     val appearance: Flow<AppearancePrefs> = store.data.map { p ->
         AppearancePrefs(

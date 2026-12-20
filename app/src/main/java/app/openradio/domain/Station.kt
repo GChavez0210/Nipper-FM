@@ -55,6 +55,8 @@ data class SavedStation(
     val groupName: String? = null,
     val failedLastAttempt: Boolean = false,
     val groupNames: List<String> = listOfNotNull(groupName?.trim()?.takeIf { it.isNotEmpty() }),
+    /** Position in the user's custom favorites order (0-based), or null when never placed. */
+    val favoriteOrder: Int? = null,
 ) {
     /** All collections this station belongs to, deduplicated case-insensitively. */
     val collections: List<String>

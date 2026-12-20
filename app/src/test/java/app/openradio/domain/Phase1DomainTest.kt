@@ -174,6 +174,25 @@ class Phase1DomainTest {
         assertEquals(1, BackupCodec.summarize(legacyDecoded).groupCount)
     }
 
+    @Test fun backupCarriesCustomFavoriteOrderAndOldBackupsHaveNone() {
+        val placed = SavedStation(
+            station = Station("s1", "Placed", "https://a.example/s"),
+            isFavorite = true,
+            pinnedOrder = null,
+            lastPlayedAt = null,
+            favoriteOrder = 4,
+        )
+        val payload = BackupPayload(stations = listOf(BackupStationRecord.fromSaved(placed)))
+        val decoded = BackupCodec.decode(BackupCodec.encode(payload)).stations.single()
+        assertEquals(4, decoded.favoriteOrder)
+        assertEquals(4, decoded.toSavedStation().favoriteOrder)
+
+        val legacy = BackupCodec.decode(
+            """{"version":2,"stations":[{"id":"o","name":"Old","streamUrl":"https://o.example/s"}]}""",
+        )
+        assertNull(legacy.stations.single().toSavedStation().favoriteOrder)
+    }
+
     @Test fun effectiveLogoUrlPrefersCustomLogoOverDirectoryFavicon() {
         val noLogo = Station("1", "No Logo", "https://a.example/s")
         assertNull(noLogo.effectiveLogoUrl)

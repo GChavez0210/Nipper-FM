@@ -30,6 +30,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -140,6 +141,7 @@ class RoomMigrationAndPodcastDbTest {
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7,
             )
             .build()
         try {
@@ -156,6 +158,10 @@ class RoomMigrationAndPodcastDbTest {
             assertEquals(-3, repo.volumeTrim("st-1"))
             assertEquals(1, repo.onAirHistory.first().size)
             assertEquals(1, repo.streamHealth("st-1").size)
+            // 6 -> 7: existing favorites start without a custom slot, and the column accepts one.
+            assertNull(saved.favoriteOrder)
+            repo.saveFavoriteOrder(listOf("st-1"))
+            assertEquals(0, repo.favoritesNow().single().favoriteOrder)
 
             // 2. Multi-collection membership: add Late Night and Weekend to the SAME station.
             repo.setStationGroups(saved.station, listOf("Commute", "Late Night", "Weekend"))
@@ -258,6 +264,7 @@ class RoomMigrationAndPodcastDbTest {
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7,
             )
             .build()
         try {

@@ -168,6 +168,8 @@ data class BackupStationRecord(
     val lastPlayedAt: Long? = null,
     val groupName: String? = null,
     val groupNames: List<String> = emptyList(),
+    /** Custom favorites order slot; absent in backups made before custom ordering existed. */
+    val favoriteOrder: Int? = null,
 ) {
     /** All collections carried by this record (supports both legacy [groupName] and multi-collection [groupNames]). */
     fun resolvedCollections(): List<String> =
@@ -201,6 +203,7 @@ data class BackupStationRecord(
             lastPlayedAt = lastPlayedAt,
             groupName = collections.firstOrNull(),
             groupNames = collections,
+            favoriteOrder = favoriteOrder,
         )
     }
 
@@ -233,6 +236,7 @@ data class BackupStationRecord(
                 lastPlayedAt = saved.lastPlayedAt,
                 groupName = collections.firstOrNull(),
                 groupNames = collections,
+                favoriteOrder = saved.favoriteOrder,
             )
         }
     }

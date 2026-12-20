@@ -9,6 +9,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import app.openradio.domain.TrackInfo
 import app.openradio.domain.TrackInfoParser
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * The player the media session exposes. It forwards everything to ExoPlayer / CastPlayer but
@@ -25,7 +27,21 @@ import app.openradio.domain.TrackInfoParser
  * the station logo and name still identify the station everywhere else.
  */
 @OptIn(UnstableApi::class)
-class TrackInfoPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
+class TrackInfoPlayer(
+    player: Player,
+    private val idleSkip: IdleSkip? = null,
+) : ForwardingSimpleBasePlayer(player) {
+
+    /**
+     * Lets next and previous start playback while nothing is playing, for steering wheels and
+     * Bluetooth remotes that have skip buttons but no Play button. While [shouldStart] is true the
+     * skip commands stay enabled, even with an empty queue, and a skip calls [start] instead of
+     * moving through the queue.
+     */
+    interface IdleSkip {
+        fun shouldStart(): Boolean
+        fun start()
+    }
 
     /**
      * What the service learned about the current station's track. Keyed on the underlying player's
@@ -40,6 +56,12 @@ class TrackInfoPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
         val track: TrackInfo?,
         val artworkUri: Uri? = null,
         val clearEmbeddedArtwork: Boolean = false,
+        /**
+         * APIC cover bytes from the stream's timed ID3. ExoPlayer never exposes these in
+         * `mediaMetadata` for station items (their artwork URI takes priority), so they are applied
+         * here. Compared by reference: the service reuses the same array for the same track.
+         */
+        val embeddedArtwork: ByteArray? = null,
     )
 
     var enrichment: Enrichment? = null
@@ -60,6 +82,22 @@ class TrackInfoPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
     }
 
     override fun getState(): State {
+        val state = trackState()
+        if (idleSkip?.shouldStart() != true) return state
+        val commands = state.availableCommands.buildUpon().addAll(*SKIP_COMMANDS).build()
+        return state.buildUpon().setAvailableCommands(commands).build()
+    }
+
+    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+        val skip = idleSkip
+        if (skip != null && seekCommand in SKIP_COMMANDS && skip.shouldStart()) {
+            skip.start()
+            return Futures.immediateVoidFuture()
+        }
+        return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+    }
+
+    private fun trackState(): State {
         val state = super.getState()
         val p = player
         if (!p.isCommandAvailable(Player.COMMAND_GET_TIMELINE) || !p.isCommandAvailable(Player.COMMAND_GET_METADATA)) {
@@ -123,10 +161,36 @@ class TrackInfoPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
         if (e.track == null || e.clearEmbeddedArtwork) {
             builder.setArtworkData(null, null)
         }
+        val embedded = e.embeddedArtwork?.takeIf { e.track != null && !e.clearEmbeddedArtwork && it.isNotEmpty() }
+        if (embedded != null) {
+            builder.setArtworkData(embedded, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        }
         // Artwork embedded in the current track (ID3 APIC) wins over a looked-up cover.
-        if (e.track != null && e.artworkUri != null && (e.clearEmbeddedArtwork || base.artworkData == null)) {
+        if (e.track != null && e.artworkUri != null &&
+            (e.clearEmbeddedArtwork || (base.artworkData == null && embedded == null))
+        ) {
             builder.setArtworkUri(e.artworkUri)
         }
         return builder.build()
     }
+
+    private companion object {
+        val SKIP_COMMANDS = intArrayOf(
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+        )
+    }
+}
+
+/** When a skip should start playback rather than move through the queue (see [TrackInfoPlayer.IdleSkip]). */
+object IdleSkipRule {
+    /**
+     * Only a player that was never started, or was stopped, and is not reporting an error. A
+     * failed station keeps the normal skip so the driver can move past it; a paused player keeps
+     * it too, so skipping while paused still just changes the station.
+     */
+    fun startsPlayback(isCastingRemote: Boolean, playbackState: Int, hasError: Boolean, playWhenReady: Boolean): Boolean =
+        !isCastingRemote && playbackState == Player.STATE_IDLE && !hasError && !playWhenReady
 }
