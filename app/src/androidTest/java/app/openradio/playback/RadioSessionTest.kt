@@ -963,6 +963,84 @@ class RadioSessionTest {
     }
 
     @Test
+    fun skippingNextAndPreviousPastBrokenStationPreparesAndPlaysNeighbor() = withBrowser { browser ->
+        withServer { server ->
+            val audio = wav(seconds = 30)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/bad" -> MockResponse().setResponseCode(404)
+                    else -> audioResponse(audio)
+                }
+            }
+            val goodPrev = station(server).copy(
+                id = "st-good-prev",
+                name = "Good Prev",
+                streamUrl = "http://127.0.0.1:${server.port}/prev",
+            )
+            val broken = station(server).copy(
+                id = "st-broken",
+                name = "Broken Mid",
+                streamUrl = "http://127.0.0.1:${server.port}/bad",
+            )
+            val goodNext = station(server).copy(
+                id = "st-good-next",
+                name = "Good Next",
+                streamUrl = "http://127.0.0.1:${server.port}/next",
+            )
+            val queue = listOf(
+                goodPrev.toMediaItem(playable = true),
+                broken.toMediaItem(playable = true),
+                goodNext.toMediaItem(playable = true),
+            )
+
+            // Connect a legacy platform MediaController (same transport path as Android Auto head units).
+            var legacyBrowser: android.media.browse.MediaBrowser? = null
+            try {
+                val connected = kotlinx.coroutines.CompletableDeferred<android.media.session.MediaController>()
+                val callback = object : android.media.browse.MediaBrowser.ConnectionCallback() {
+                    override fun onConnected() {
+                        val b = legacyBrowser ?: return
+                        connected.complete(android.media.session.MediaController(app, b.sessionToken))
+                    }
+                }
+                legacyBrowser = android.media.browse.MediaBrowser(
+                    app,
+                    ComponentName(app, RadioService::class.java),
+                    callback,
+                    null,
+                ).also { it.connect() }
+                val legacy = withTimeout(10_000) { connected.await() }
+
+                // 1. Land on the broken middle station and wait for its HTTP 404 error.
+                browser.setMediaItems(queue, /* startIndex = */ 1, androidx.media3.common.C.TIME_UNSET)
+                browser.prepare()
+                browser.play()
+                withTimeout(15_000) { while (browser.playerError == null) delay(25) }
+
+                // 2. Skipping Next via the legacy controller must clear the error, prepare, and play Good Next.
+                legacy.transportControls.skipToNext()
+                awaitPlaying(browser)
+                assertEquals(MediaIds.station(goodNext.id), browser.currentMediaItem?.mediaId)
+                assertNull(browser.playerError)
+
+                // 3. Return to the broken middle station, let it fail again, then skip Previous -> plays Good Prev.
+                browser.seekToPreviousMediaItem()
+                withTimeout(15_000) {
+                    while (browser.currentMediaItem?.mediaId != MediaIds.station(broken.id) || browser.playerError == null) {
+                        delay(25)
+                    }
+                }
+                legacy.transportControls.skipToPrevious()
+                awaitPlaying(browser)
+                assertEquals(MediaIds.station(goodPrev.id), browser.currentMediaItem?.mediaId)
+                assertNull(browser.playerError)
+            } finally {
+                legacyBrowser?.disconnect()
+            }
+        }
+    }
+
+    @Test
     fun seekableHlsSupportsPauseRewindAndGoLive() = withBrowser { browser ->
         withServer { server ->
             val playlist = buildString {

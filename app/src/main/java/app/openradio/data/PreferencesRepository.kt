@@ -77,13 +77,19 @@ class PreferencesRepository internal constructor(
     private val trackArtworkKey = booleanPreferencesKey("track_artwork")
     private val carTilesKey = booleanPreferencesKey("car_tiles")
     private val wheelStartKey = stringPreferencesKey("wheel_start")
+    private val carAutoSkipBrokenKey = booleanPreferencesKey("car_auto_skip_broken")
 
     val carPrefs: Flow<CarPrefs> = store.data.map { p ->
-        CarPrefs(tiles = p[carTilesKey] ?: true, wheelStart = WheelStart.fromKey(p[wheelStartKey]))
+        CarPrefs(
+            tiles = p[carTilesKey] ?: true,
+            wheelStart = WheelStart.fromKey(p[wheelStartKey]),
+            autoSkipBroken = p[carAutoSkipBrokenKey] ?: true,
+        )
     }
 
     suspend fun setCarTiles(enabled: Boolean) = store.edit { it[carTilesKey] = enabled }
     suspend fun setWheelStart(start: WheelStart) = store.edit { it[wheelStartKey] = start.key }
+    suspend fun setCarAutoSkipBroken(enabled: Boolean) = store.edit { it[carAutoSkipBrokenKey] = enabled }
 
     private val favoriteSortKey = stringPreferencesKey("favorite_sort")
     private val startTabKey = stringPreferencesKey("start_tab")

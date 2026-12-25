@@ -73,6 +73,9 @@ import app.openradio.data.remote.RadioBrowserClient
 import app.openradio.data.remote.TrackArtworkClient
 import app.openradio.domain.TrackInfoParser
 import app.openradio.domain.AlternateFeedSelector
+import app.openradio.domain.BadSourceContext
+import app.openradio.domain.BadSourceSkipPolicy
+import app.openradio.domain.BadSourceSkipTarget
 import app.openradio.domain.BufferProfile
 import app.openradio.domain.CarPlaylists
 import app.openradio.domain.CarPrefs
@@ -383,7 +386,16 @@ class RadioService : MediaLibraryService() {
     private var resumeAfterDisconnect = false
     private var headsetResumeJob: Job? = null
     private val carConnection by lazy { CarConnection(this).type }
-    private val carObserver = Observer<Int> { if (it != CarConnection.CONNECTION_TYPE_NOT_CONNECTED) cancelHeadsetResume() }
+    private val carObserver = Observer<Int> {
+        if (it != CarConnection.CONNECTION_TYPE_NOT_CONNECTED) cancelHeadsetResume()
+        syncCarErrorPresentation()
+    }
+
+    private fun isCarSessionActive(): Boolean {
+        val carType = carConnection.value
+        val connectedToCar = carType != null && carType != CarConnection.CONNECTION_TYPE_NOT_CONNECTED
+        return connectedToCar || session?.connectedControllers.orEmpty().any(::isCarController)
+    }
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
@@ -419,6 +431,16 @@ class RadioService : MediaLibraryService() {
     private val alternateFeedsCache = HashMap<String, List<StreamFeed>>()
     private val triedUrlsForCurrent = HashSet<String>()
     private val carSearchCache = CarSearchCache<MediaItem>()
+    private var lastCarSearchStations: List<Station> = emptyList()
+    private var lastWorkingStation: Station? = null
+    private var lastWorkingQueue: Pair<List<MediaItem>, Int>? = null
+    private var lastSkipDirection = 1
+    private var badSourceSkipJob: Job? = null
+    private val badSourceFailedIds = LinkedHashSet<String>()
+    private var badSourceAutoSkips = 0
+    private var badSourceFailoverTriedForId: String? = null
+    private var pendingAutoSkipTargetId: String? = null
+    private var carBadSourceFailedMessage: String? = null
     private var topPodcastsRefreshJob: Job? = null
 
     private var favoriteIds: Set<String> = emptySet()
@@ -545,6 +567,26 @@ class RadioService : MediaLibraryService() {
             idleSkip = object : TrackInfoPlayer.IdleSkip {
                 override fun shouldStart() = isIdleForSkip()
                 override fun start() = startFromIdleSkip()
+            },
+            errorNavigation = object : TrackInfoPlayer.ErrorNavigation {
+                override fun onQueueNavigation(direction: Int) {
+                    cancelBadSourceSkip()
+                    lastSkipDirection = if (direction < 0) -1 else 1
+                }
+
+                override fun canFallbackOnPrevious(): Boolean {
+                    val working = lastWorkingStation ?: return false
+                    return MediaIds.station(working.id) != activePlayer.currentMediaItem?.mediaId
+                }
+
+                override fun fallbackToPrevious(): Boolean =
+                    returnToLastWorkingStation(autoSkip = false)
+
+                override fun onRetryFromError() {
+                    cancelBadSourceSkip()
+                    reconnect.onUserResumed()
+                    publishExtras()
+                }
             },
         )
 
@@ -827,6 +869,165 @@ class RadioService : MediaLibraryService() {
         return fresh
     }
 
+    private fun cancelBadSourceSkip(clearPresentation: Boolean = true) {
+        badSourceSkipJob?.cancel()
+        badSourceSkipJob = null
+        badSourceFailedIds.clear()
+        badSourceAutoSkips = 0
+        badSourceFailoverTriedForId = null
+        pendingAutoSkipTargetId = null
+        carBadSourceFailedMessage = null
+        if (clearPresentation && ::sessionPlayer.isInitialized) {
+            sessionPlayer.updateCarErrorPresentation(TrackInfoPlayer.CarErrorPresentation.None)
+        }
+    }
+
+    private fun syncCarErrorPresentation() {
+        if (!::sessionPlayer.isInitialized) return
+        if (!isCarSessionActive() || isCastingRemote || currentPodcast != null) {
+            sessionPlayer.updateCarErrorPresentation(TrackInfoPlayer.CarErrorPresentation.None)
+            return
+        }
+        val next = when {
+            badSourceSkipJob?.isActive == true -> TrackInfoPlayer.CarErrorPresentation.Recovering
+            carBadSourceFailedMessage != null -> TrackInfoPlayer.CarErrorPresentation.FailedNonBlocking(
+                if (isDeviceOnline()) "Station unavailable" else "No internet connection",
+            )
+            reconnect.state.phase == RecoveryPhase.Reconnecting -> TrackInfoPlayer.CarErrorPresentation.Recovering
+            reconnect.state.phase == RecoveryPhase.Failed -> TrackInfoPlayer.CarErrorPresentation.FailedNonBlocking(
+                if (isDeviceOnline()) "Station unavailable" else "No internet connection",
+            )
+            else -> TrackInfoPlayer.CarErrorPresentation.None
+        }
+        sessionPlayer.updateCarErrorPresentation(next)
+    }
+
+    private fun sendCarNotice(message: String) {
+        if (!isCarSessionActive()) return
+        session?.sendError(SessionError(SessionError.ERROR_IO, message))
+    }
+
+    private fun returnToLastWorkingStation(autoSkip: Boolean): Boolean {
+        val working = lastWorkingStation ?: return false
+        val workingId = MediaIds.station(working.id)
+        if (activePlayer.currentMediaItem?.mediaId == workingId) return false
+        val savedQueue = lastWorkingQueue
+        val (items, index) = if (savedQueue != null && savedQueue.first.any { it.mediaId == workingId }) {
+            val idx = savedQueue.first.indexOfFirst { it.mediaId == workingId }.coerceAtLeast(0)
+            savedQueue.first to idx
+        } else {
+            listOf(working.toMediaItem(playable = true)) to 0
+        }
+        if (autoSkip) {
+            pendingAutoSkipTargetId = workingId
+        } else {
+            cancelBadSourceSkip()
+            lastSkipDirection = -1
+        }
+        reconnect.onStationChanged(workingId)
+        activePlayer.setMediaItems(items, index, C.TIME_UNSET)
+        activePlayer.prepare()
+        activePlayer.play()
+        return true
+    }
+
+    private fun handleCarBadSource(
+        failedMediaId: String,
+        failedStation: Station?,
+        failedUrl: String?,
+        kind: FailureKind,
+    ) {
+        carBadSourceFailedMessage = null
+        badSourceSkipJob?.cancel()
+        badSourceSkipJob = scope.launch(Dispatchers.Main) {
+            if (failedStation != null) {
+                scope.launch { repo.markFailedAttempt(failedStation, failed = true) }
+            }
+            // Try one fast alternate-feed or fresh-URL failover before skipping past the station.
+            if (badSourceFailoverTriedForId != failedMediaId) {
+                badSourceFailoverTriedForId = failedMediaId
+                val fresh = runCatching {
+                    withTimeoutOrNull(BAD_SOURCE_FAILOVER_TIMEOUT_MS) { resolveNextRetryUrl(failedMediaId) }
+                }.getOrNull()
+                if (activePlayer.currentMediaItem?.mediaId != failedMediaId || !activePlayer.playWhenReady) {
+                    return@launch
+                }
+                if (!fresh.isNullOrBlank() && fresh != failedUrl) {
+                    retryPlayback(failedMediaId, fresh)
+                    return@launch
+                }
+            }
+            if (activePlayer.currentMediaItem?.mediaId != failedMediaId || !activePlayer.playWhenReady) {
+                return@launch
+            }
+            badSourceFailedIds += failedMediaId
+            val count = activePlayer.mediaItemCount
+            val queueIds = List(count) { activePlayer.getMediaItemAt(it).mediaId }
+            val currentIndex = activePlayer.currentMediaItemIndex
+            val target = BadSourceSkipPolicy.nextTarget(
+                queueIds = queueIds,
+                currentIndex = currentIndex,
+                preferredDirection = lastSkipDirection,
+                failedIds = badSourceFailedIds,
+                skipsSoFar = badSourceAutoSkips,
+                lastWorkingMediaId = lastWorkingStation?.let { MediaIds.station(it.id) },
+            )
+            val failedName = failedStation?.name ?: "Station"
+            when (target) {
+                is BadSourceSkipTarget.QueueIndex -> {
+                    badSourceAutoSkips++
+                    lastSkipDirection = target.nextDirection
+                    val nextItem = activePlayer.getMediaItemAt(target.index)
+                    val nextName = nextItem.mediaMetadata.station?.toString()
+                        ?: nextItem.mediaMetadata.displayTitle?.toString()
+                        ?: nextItem.mediaId
+                    pendingAutoSkipTargetId = nextItem.mediaId
+                    logEvent(
+                        "Auto-skip",
+                        "Skipped $failedName (${kind.name}); moving to $nextName",
+                        failedStation,
+                    )
+                    sendCarNotice("Skipped $failedName — unavailable")
+                    activePlayer.seekToDefaultPosition(target.index)
+                    activePlayer.prepare()
+                    activePlayer.play()
+                }
+                BadSourceSkipTarget.ReturnToLastWorking -> {
+                    val workingName = lastWorkingStation?.name ?: "previous station"
+                    logEvent(
+                        "Auto-skip",
+                        "Skipped $failedName (${kind.name}); returning to $workingName",
+                        failedStation,
+                    )
+                    sendCarNotice("Station unavailable — back to $workingName")
+                    if (!returnToLastWorkingStation(autoSkip = true)) {
+                        markCarBadSourceGiveUp(failedStation, failedName, kind)
+                    }
+                }
+                BadSourceSkipTarget.GiveUp -> {
+                    markCarBadSourceGiveUp(failedStation, failedName, kind)
+                }
+            }
+        }
+        syncCarErrorPresentation()
+    }
+
+    private fun markCarBadSourceGiveUp(failedStation: Station?, failedName: String, kind: FailureKind) {
+        val online = isDeviceOnline()
+        val msg = if (online) {
+            "Couldn't play $failedName. Tap Next or Previous, or pick another station."
+        } else {
+            "No internet connection. Tap Play to retry once online."
+        }
+        carBadSourceFailedMessage = msg
+        badSourceSkipJob = null
+        logEvent("Auto-skip exhausted", "kind=${kind.name} online=$online · $msg", failedStation)
+        syncCarErrorPresentation()
+        sendCarNotice(msg)
+        publishExtras()
+        updateWidget()
+    }
+
     private fun onRecoveryStateChanged(recovery: app.openradio.domain.RecoveryState) {
         if (recovery.phase == RecoveryPhase.Failed) {
             val station = activePlayer.currentMediaItem?.toStation()
@@ -841,7 +1042,17 @@ class RadioService : MediaLibraryService() {
                     (recovery.message?.let { " · $it" } ?: ""),
                 station,
             )
+            if (isCarSessionActive()) {
+                val stationName = station?.name ?: "this station"
+                val notice = if (online) {
+                    "Couldn't play $stationName. Tap Next or Previous for another station."
+                } else {
+                    "No internet connection. Tap Play to retry once online."
+                }
+                sendCarNotice(notice)
+            }
         }
+        syncCarErrorPresentation()
         publishExtras()
         updateWidget()
     }
@@ -854,6 +1065,11 @@ class RadioService : MediaLibraryService() {
             val id = mediaItem?.mediaId
             // retryPlayback() or logo update replaces the item in place; that is not a station change.
             if (id == currentStationId) return
+            val isAutoSkipTransition = id != null && id == pendingAutoSkipTargetId
+            pendingAutoSkipTargetId = null
+            if (!isAutoSkipTransition) {
+                cancelBadSourceSkip()
+            }
             if (podcastProgressObserved) {
                 currentPodcast?.let { outgoing ->
                     persistCurrentPodcastProgress(
@@ -1043,12 +1259,18 @@ class RadioService : MediaLibraryService() {
                 }
             }
             reconnect.onPlaybackStarted()
+            cancelBadSourceSkip()
             if (player.audioSessionId > 0) {
                 audioFx.bindSession(player.audioSessionId)
             }
             updateTimeShiftMode()
             val item = activePlayer.currentMediaItem ?: return
             val station = item.toStation() ?: return
+            lastWorkingStation = station
+            val count = activePlayer.mediaItemCount
+            if (count > 0) {
+                lastWorkingQueue = List(count) { activePlayer.getMediaItemAt(it) } to activePlayer.currentMediaItemIndex
+            }
             readHlsExtInfMetadata()
             maybeStartExternalNowPlayingPoller(item, station)
             updateWidget()
@@ -1202,6 +1424,7 @@ class RadioService : MediaLibraryService() {
                     }
                 } else {
                     reconnect.onUserPaused()
+                    cancelBadSourceSkip()
                 }
                 updateWidget()
                 return
@@ -1217,6 +1440,7 @@ class RadioService : MediaLibraryService() {
                 updateWidget()
                 return
             }
+            cancelBadSourceSkip()
             reconnect.onUserResumed()
             publishExtras()
             val pauseDuration = if (pausedAtElapsed != 0L) SystemClock.elapsedRealtime() - pausedAtElapsed else 0L
@@ -1269,11 +1493,27 @@ class RadioService : MediaLibraryService() {
             if (online && failedUrl != null && failedStation != null) {
                 scope.launch { repo.recordUrlFailure(failedStation, failedUrl) }
             }
+            val badSourceCtx = BadSourceContext(
+                isCarSession = isCarSessionActive(),
+                autoSkipEnabled = carPrefs.autoSkipBroken,
+                isPodcast = false,
+                isCastingRemote = isCastingRemote,
+                isDeviceOnline = online,
+                hasStartedPlaying = recordedStationId == item.mediaId,
+                failureKind = kind,
+            )
+            if (BadSourceSkipPolicy.shouldAutoSkip(badSourceCtx)) {
+                handleCarBadSource(item.mediaId, item.toStation(), failedUrl, kind)
+                publishExtras()
+                updateWidget()
+                return
+            }
             reconnect.onPlaybackError(
                 stationId = item.mediaId,
                 kind = kind,
-                currentUrl = item.localConfiguration?.uri?.toString(),
+                currentUrl = failedUrl,
             )
+            syncCarErrorPresentation()
             publishExtras()
             updateWidget()
         }
@@ -1687,13 +1927,16 @@ class RadioService : MediaLibraryService() {
     private fun publishExtras() {
         val s = session ?: return
         val recovery = reconnect.state
+        val failedMsg = carBadSourceFailedMessage
+        val effectivePhase = if (failedMsg != null) RecoveryPhase.Failed else recovery.phase
+        val effectiveMessage = failedMsg ?: recovery.message
         val online = isDeviceOnline()
         val ts = timeShiftProcessor.snapshot()
         val extras = Bundle().apply {
-            putString(SessionKeys.EXTRA_RECOVERY, recovery.phase.name)
+            putString(SessionKeys.EXTRA_RECOVERY, effectivePhase.name)
             putInt(SessionKeys.EXTRA_ATTEMPT, recovery.attempt)
             putInt(SessionKeys.EXTRA_MAX_ATTEMPTS, recovery.maxAttempts)
-            putString(SessionKeys.EXTRA_MESSAGE, recovery.message)
+            putString(SessionKeys.EXTRA_MESSAGE, effectiveMessage)
             putLong(SessionKeys.EXTRA_SLEEP_ENDS_AT, sleepTimer.endsAtMs ?: 0L)
             val failureKind = if (currentPodcast != null) lastPodcastFailureKind else reconnect.lastKind
             failureKind?.let { putString(SessionKeys.EXTRA_FAILURE_KIND, it.name) }
@@ -2435,6 +2678,8 @@ class RadioService : MediaLibraryService() {
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
             preloadCarQueueJob?.cancel()
             carQueuePreloaded = false
+            cancelBadSourceSkip()
+            lastSkipDirection = 1
             val requested = mediaItems.getOrNull(startIndex.coerceAtLeast(0))
                 ?: throw IllegalArgumentException("No media item")
             if (MediaIds.isPodcast(requested.mediaId)) {
@@ -2495,7 +2740,7 @@ class RadioService : MediaLibraryService() {
 
             // Queue the list the station came from so next/previous work on the lock screen,
             // the notification and in the car: a voice genre/country request, presets, recents,
-            // favorites, or a car Countries/Genres folder.
+            // favorites, a car Countries/Genres folder, or recent car search results.
             val presets = carPresetsNow()
             val recents = repo.recentsNow()
             val favorites = favoritesNow().map { it.station }
@@ -2510,7 +2755,9 @@ class RadioService : MediaLibraryService() {
                 presets.any { it.id == station.id } -> presets
                 recents.any { it.id == station.id } -> recents
                 favorites.any { it.id == station.id } -> favorites
-                else -> container.carCache.listContaining(station.id) ?: listOf(station)
+                else -> container.carCache.listContaining(station.id)
+                    ?: lastCarSearchStations.takeIf { q -> q.any { it.id == station.id } }
+                    ?: listOf(station)
             }
             val index = list.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
             val items = list.mapIndexed { i, s ->
@@ -2548,7 +2795,10 @@ class RadioService : MediaLibraryService() {
         override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
             publishExtras()
             updateMediaButtonsFor(controller)
-            if (isCarController(controller, session)) preloadCarQueue()
+            if (isCarController(controller, session)) {
+                preloadCarQueue()
+                syncCarErrorPresentation()
+            }
         }
     }
 
@@ -3110,6 +3360,7 @@ class RadioService : MediaLibraryService() {
     private suspend fun carSearchItems(query: String): List<MediaItem> {
         val items = mutableListOf<MediaItem>()
         val stations = voiceCandidates(query)
+        if (stations.isNotEmpty()) lastCarSearchStations = stations
         stations.forEach { st ->
             items += st.toMediaItem(playable = false, groupTitle = "Stations")
         }
@@ -3349,6 +3600,7 @@ class RadioService : MediaLibraryService() {
         private const val MAX_EMBEDDED_ART_BYTES = 512 * 1024
         private const val CAR_LIST_SIZE = 40
         private const val MAX_CAR_COUNTRIES = 12
+        private const val BAD_SOURCE_FAILOVER_TIMEOUT_MS = 2_500L
         private val CAR_PODCAST_SPEEDS = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f, 0.75f)
     }
 }

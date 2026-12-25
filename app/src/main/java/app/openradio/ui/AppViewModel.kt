@@ -513,4 +513,5 @@ class AppViewModel(
         container.preferences.carPrefs.stateIn(viewModelScope, SharingStarted.Eagerly, CarPrefs())
     fun setCarTiles(enabled: Boolean) { viewModelScope.launch { container.preferences.setCarTiles(enabled) } }
     fun setWheelStart(start: WheelStart) { viewModelScope.launch { container.preferences.setWheelStart(start) } }
+    fun setCarAutoSkipBroken(enabled: Boolean) { viewModelScope.launch { container.preferences.setCarAutoSkipBroken(enabled) } }
 }

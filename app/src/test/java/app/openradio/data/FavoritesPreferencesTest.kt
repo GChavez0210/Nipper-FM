@@ -65,6 +65,17 @@ class FavoritesPreferencesTest {
         }
     }
 
+    @Test fun carAutoSkipBrokenDefaultsTrueAndPersists() = runBlocking {
+        val file = temporaryFolder.newFile("car.preferences_pb")
+        withRepository(file) {
+            assertEquals(true, carPrefs.first().autoSkipBroken)
+            setCarAutoSkipBroken(false)
+        }
+        withRepository(file) {
+            assertEquals(false, carPrefs.first().autoSkipBroken)
+        }
+    }
+
     private suspend fun withRepository(file: File, block: suspend PreferencesRepository.() -> Unit) {
         val job = Job()
         val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file }
