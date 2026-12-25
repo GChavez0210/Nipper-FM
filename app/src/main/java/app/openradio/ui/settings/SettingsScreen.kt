@@ -758,6 +758,14 @@ private fun AndroidAutoSettings(vm: AppViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        PlaybackSwitch("Skip unavailable stations", prefs.autoSkipBroken, vm::setCarAutoSkipBroken)
+        Text(
+            "If a station fails to load in Android Auto, skip to the next one in the list or return " +
+                "to what was playing before.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         Text("Steering wheel Play starts", style = MaterialTheme.typography.titleMedium)
         NeuDropdownSelector(
             label = selectedLabel,

@@ -37,6 +37,8 @@ data class CarPrefs(
     /** Show presets and playlists in Android Auto as artwork tiles instead of rows. */
     val tiles: Boolean = true,
     val wheelStart: WheelStart = WheelStart.LastStation,
+    /** Automatically skip broken station sources while browsing or skipping in Android Auto. */
+    val autoSkipBroken: Boolean = true,
 )
 
 /** A queue to play: [stations] with playback starting at [startIndex]. */

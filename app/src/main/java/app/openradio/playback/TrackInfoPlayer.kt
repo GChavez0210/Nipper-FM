@@ -2,6 +2,7 @@ package app.openradio.playback
 
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -30,6 +31,7 @@ import com.google.common.util.concurrent.ListenableFuture
 class TrackInfoPlayer(
     player: Player,
     private val idleSkip: IdleSkip? = null,
+    private val errorNavigation: ErrorNavigation? = null,
 ) : ForwardingSimpleBasePlayer(player) {
 
     /**
@@ -41,6 +43,35 @@ class TrackInfoPlayer(
     interface IdleSkip {
         fun shouldStart(): Boolean
         fun start()
+    }
+
+    /**
+     * Coordinates queue navigation and error recovery with the service so skipping away from a
+     * broken station immediately clears the error, prepares the neighbor (or returns to the last
+     * working station when at index 0), and keeps Android Auto controls unlocked.
+     */
+    interface ErrorNavigation {
+        /** Notifies the service of a user-initiated next (+1), previous (-1), or direct jump (0). */
+        fun onQueueNavigation(direction: Int)
+        /** True when a previously playing station can be restored if there is no earlier queue item. */
+        fun canFallbackOnPrevious(): Boolean
+        /** Restores the previously playing station; returns true if handled. */
+        fun fallbackToPrevious(): Boolean
+        /** Called when the user taps Play while in a car non-blocking failed state. */
+        fun onRetryFromError()
+    }
+
+    /**
+     * How player errors are presented while Android Auto is active so the head unit never locks
+     * the driver behind a blocking `STATE_ERROR` wall with hidden Next/Previous controls.
+     */
+    sealed interface CarErrorPresentation {
+        /** Expose underlying player error as-is (default phone behavior). */
+        data object None : CarErrorPresentation
+        /** Mask the transient error as buffering while auto-skip or reconnect runs. */
+        data object Recovering : CarErrorPresentation
+        /** Present a paused state with a clear label so Play (Retry), Next, and Previous stay active. */
+        data class FailedNonBlocking(val label: String) : CarErrorPresentation
     }
 
     /**
@@ -96,6 +127,15 @@ class TrackInfoPlayer(
         invalidateState()
     }
 
+    var carErrorPresentation: CarErrorPresentation = CarErrorPresentation.None
+        private set
+
+    fun updateCarErrorPresentation(value: CarErrorPresentation) {
+        if (value == carErrorPresentation) return
+        carErrorPresentation = value
+        invalidateState()
+    }
+
     /** Recomputes available commands and metadata (e.g. when Cast connects or disconnects while idle). */
     fun refreshState() {
         invalidateState()
@@ -111,9 +151,75 @@ class TrackInfoPlayer(
 
     override fun getState(): State {
         val state = trackState()
-        if (idleSkip?.shouldStart() != true) return state
-        val commands = state.availableCommands.buildUpon().addAll(*SKIP_COMMANDS).build()
-        return state.buildUpon().setAvailableCommands(commands).build()
+        val p = player
+        val hasPlayerError = state.playerError != null
+        val presentation = carErrorPresentation
+        val extraCommands = when {
+            idleSkip?.shouldStart() == true -> SKIP_COMMANDS
+            (hasPlayerError || presentation !is CarErrorPresentation.None) &&
+                errorNavigation?.canFallbackOnPrevious() == true -> PREVIOUS_SKIP_COMMANDS
+            else -> null
+        }
+        val needsErrorTransform = hasPlayerError && presentation !is CarErrorPresentation.None
+        if (!needsErrorTransform && extraCommands == null) return state
+
+        val builder = state.buildUpon()
+        if (extraCommands != null) {
+            builder.setAvailableCommands(state.availableCommands.buildUpon().addAll(*extraCommands).build())
+        }
+        if (hasPlayerError) {
+            when (presentation) {
+                CarErrorPresentation.None -> Unit
+                CarErrorPresentation.Recovering -> {
+                    builder.setPlayerError(null)
+                    builder.setPlaybackState(Player.STATE_BUFFERING)
+                }
+                is CarErrorPresentation.FailedNonBlocking -> {
+                    val item = if (p.isCommandAvailable(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)) {
+                        p.currentMediaItem
+                    } else {
+                        null
+                    }
+                    val stationName = item?.mediaMetadata?.station ?: item?.mediaMetadata?.displayTitle
+                    val baseMeta = if (p.isCommandAvailable(Player.COMMAND_GET_METADATA)) {
+                        p.mediaMetadata
+                    } else {
+                        MediaMetadata.EMPTY
+                    }
+                    val errorMeta = baseMeta.buildUpon()
+                        .setTitle(presentation.label)
+                        .setDisplayTitle(presentation.label)
+                        .setArtist(stationName)
+                        .setSubtitle(stationName)
+                        .setAlbumTitle(null)
+                        .setDescription(null)
+                        .setArtworkData(null, null)
+                        .setArtworkUri(item?.mediaMetadata?.artworkUri ?: baseMeta.artworkUri)
+                        .build()
+                    builder.setPlayerError(null)
+                    builder.setPlaybackState(Player.STATE_READY)
+                    builder.setPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                    if (p.isCommandAvailable(Player.COMMAND_GET_TIMELINE)) {
+                        val tracks = if (p.isCommandAvailable(Player.COMMAND_GET_TRACKS)) p.currentTracks else Tracks.EMPTY
+                        // Apply setPlaylist last: buildUpon() on a PlaylistTimeline resets currentMetadata.
+                        builder.setPlaylist(p.currentTimeline, tracks, errorMeta)
+                    }
+                }
+            }
+        }
+        return builder.build()
+    }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        if (playWhenReady && player.playbackState == Player.STATE_IDLE && player.playerError != null) {
+            errorNavigation?.onRetryFromError()
+            if (player.isCommandAvailable(Player.COMMAND_PREPARE)) {
+                player.prepare()
+            }
+            player.play()
+            return Futures.immediateVoidFuture()
+        }
+        return super.handleSetPlayWhenReady(playWhenReady)
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
@@ -122,7 +228,63 @@ class TrackInfoPlayer(
             skip.start()
             return Futures.immediateVoidFuture()
         }
-        return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+        val nav = errorNavigation
+        val isNext = seekCommand == Player.COMMAND_SEEK_TO_NEXT ||
+            seekCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM
+        val isPrev = seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS ||
+            seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+        val isQueueJump = seekCommand == Player.COMMAND_SEEK_TO_MEDIA_ITEM
+        val wasError = player.playerError != null
+        val wasIdle = player.playbackState == Player.STATE_IDLE
+        val wasCarErrorPresentation = carErrorPresentation !is CarErrorPresentation.None
+        if (isNext || isPrev || isQueueJump) {
+            nav?.onQueueNavigation(
+                when {
+                    isNext -> 1
+                    isPrev -> -1
+                    else -> 0
+                },
+            )
+        }
+        val canPrepare = player.isCommandAvailable(Player.COMMAND_PREPARE)
+        if (wasError && isNext && player.hasNextMediaItem()) {
+            player.seekToNextMediaItem()
+            if (canPrepare) player.prepare()
+            return Futures.immediateVoidFuture()
+        }
+        if (wasError && isPrev) {
+            if (player.hasPreviousMediaItem()) {
+                // Skip straight to the previous station instead of seeking to 0 ms on a dead stream.
+                player.seekToPreviousMediaItem()
+                if (canPrepare) player.prepare()
+                return Futures.immediateVoidFuture()
+            }
+            if (nav?.fallbackToPrevious() == true) {
+                return Futures.immediateVoidFuture()
+            }
+        } else if (!wasError && isPrev && !player.hasPreviousMediaItem() &&
+            wasCarErrorPresentation &&
+            nav?.fallbackToPrevious() == true
+        ) {
+            return Futures.immediateVoidFuture()
+        }
+        val prevIndex = if (player.isCommandAvailable(Player.COMMAND_GET_TIMELINE)) {
+            player.currentMediaItemIndex
+        } else {
+            C.INDEX_UNSET
+        }
+        val future = super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+        if ((wasError || (wasIdle && player.playWhenReady)) && (isNext || isPrev || isQueueJump)) {
+            val newIndex = if (player.isCommandAvailable(Player.COMMAND_GET_TIMELINE)) {
+                player.currentMediaItemIndex
+            } else {
+                C.INDEX_UNSET
+            }
+            if (newIndex != prevIndex && canPrepare) {
+                player.prepare()
+            }
+        }
+        return future
     }
 
     private fun trackState(): State {
@@ -209,6 +371,10 @@ class TrackInfoPlayer(
         val SKIP_COMMANDS = intArrayOf(
             Player.COMMAND_SEEK_TO_NEXT,
             Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+        )
+        val PREVIOUS_SKIP_COMMANDS = intArrayOf(
             Player.COMMAND_SEEK_TO_PREVIOUS,
             Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
         )

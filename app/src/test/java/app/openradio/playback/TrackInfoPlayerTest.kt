@@ -450,4 +450,169 @@ class TrackInfoPlayerTest {
         assertNull(meta.artworkData)
         assertEquals(nextUri, meta.artworkUri)
     }
+
+    /** Stateful queue player that models ExoPlayer's STATE_IDLE + playerError behavior on seek/prepare/play. */
+    private class ErrorQueuePlayer(
+        private val items: List<MediaItem>,
+        startIndex: Int = 0,
+        private var currentError: androidx.media3.common.PlaybackException? = null,
+    ) : SimpleBasePlayer(Looper.getMainLooper()) {
+        private var index = startIndex
+        private var state = if (currentError != null) STATE_IDLE else STATE_READY
+        private var playWhenReadyFlag = true
+        var prepareCalls = 0
+        var playCalls = 0
+
+        override fun getState(): State {
+            val commands = Player.Commands.Builder()
+                .addAll(
+                    COMMAND_GET_TIMELINE,
+                    COMMAND_GET_CURRENT_MEDIA_ITEM,
+                    COMMAND_GET_METADATA,
+                    COMMAND_GET_TRACKS,
+                    COMMAND_PREPARE,
+                    COMMAND_PLAY_PAUSE,
+                    COMMAND_SEEK_TO_MEDIA_ITEM,
+                )
+            if (index + 1 < items.size) {
+                commands.addAll(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+            }
+            if (index > 0) {
+                commands.addAll(COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+            }
+            return State.Builder()
+                .setAvailableCommands(commands.build())
+                .setPlaylist(
+                    items.mapIndexed { i, item ->
+                        MediaItemData.Builder("uid-$i").setMediaItem(item).setMediaMetadata(item.mediaMetadata).build()
+                    },
+                )
+                .setCurrentMediaItemIndex(index)
+                .setPlaybackState(state)
+                .setPlayWhenReady(playWhenReadyFlag, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                .setPlayerError(currentError)
+                .build()
+        }
+
+        override fun handlePrepare(): ListenableFuture<*> {
+            prepareCalls++
+            currentError = null
+            state = Player.STATE_BUFFERING
+            return Futures.immediateVoidFuture()
+        }
+
+        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+            if (playWhenReady) playCalls++
+            playWhenReadyFlag = playWhenReady
+            return Futures.immediateVoidFuture()
+        }
+
+        override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+            if (mediaItemIndex in items.indices) {
+                index = mediaItemIndex
+            }
+            // Mirrors ExoPlayer: seekTo in STATE_IDLE does NOT clear currentError or call prepare().
+            return Futures.immediateVoidFuture()
+        }
+    }
+
+    private class FakeErrorNav(var canFallback: Boolean = false) : TrackInfoPlayer.ErrorNavigation {
+        val directions = mutableListOf<Int>()
+        var fallbacks = 0
+        var retries = 0
+
+        override fun onQueueNavigation(direction: Int) {
+            directions += direction
+        }
+
+        override fun canFallbackOnPrevious(): Boolean = canFallback
+
+        override fun fallbackToPrevious(): Boolean {
+            if (!canFallback) return false
+            fallbacks++
+            return true
+        }
+
+        override fun onRetryFromError() {
+            retries++
+        }
+    }
+
+    private fun sourceError() = androidx.media3.common.PlaybackException(
+        "Source error",
+        null,
+        androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+    )
+
+    @Test
+    fun skippingNextAndPreviousFromErrorClearsErrorAndPreparesNeighbor() {
+        val items = listOf(
+            station.toMediaItem(playable = true),
+            stationB.toMediaItem(playable = true),
+            station.copy(id = "st-3", name = "Radio Three").toMediaItem(playable = true),
+        )
+        val fake = ErrorQueuePlayer(items, startIndex = 1, currentError = sourceError())
+        val nav = FakeErrorNav()
+        val player = TrackInfoPlayer(fake, errorNavigation = nav)
+
+        player.seekToNext()
+        assertEquals(2, player.currentMediaItemIndex)
+        assertEquals(1, fake.prepareCalls)
+        assertNull(player.playerError)
+        assertEquals(listOf(1), nav.directions)
+
+        val fakePrev = ErrorQueuePlayer(items, startIndex = 1, currentError = sourceError())
+        val navPrev = FakeErrorNav()
+        val playerPrev = TrackInfoPlayer(fakePrev, errorNavigation = navPrev)
+
+        playerPrev.seekToPrevious()
+        assertEquals(0, playerPrev.currentMediaItemIndex)
+        assertEquals(1, fakePrev.prepareCalls)
+        assertNull(playerPrev.playerError)
+        assertEquals(listOf(-1), navPrev.directions)
+    }
+
+    @Test
+    fun previousAtIndexZeroOnFailedStationUsesFallbackToLastWorkingStation() {
+        val items = listOf(station.toMediaItem(playable = true), stationB.toMediaItem(playable = true))
+        val fake = ErrorQueuePlayer(items, startIndex = 0, currentError = sourceError())
+        val nav = FakeErrorNav(canFallback = true)
+        val player = TrackInfoPlayer(fake, errorNavigation = nav)
+
+        assertTrue(player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+        assertTrue(player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM))
+
+        player.seekToPrevious()
+        assertEquals(1, nav.fallbacks)
+        assertEquals(listOf(-1), nav.directions)
+    }
+
+    @Test
+    fun carErrorPresentationMasksErrorWithoutLockingControlsAndAllowsPlayRetry() {
+        val items = listOf(station.toMediaItem(playable = true), stationB.toMediaItem(playable = true))
+        val fake = ErrorQueuePlayer(items, startIndex = 0, currentError = sourceError())
+        val nav = FakeErrorNav(canFallback = true)
+        val player = TrackInfoPlayer(fake, errorNavigation = nav)
+
+        // Recovering: masks error as STATE_BUFFERING (no STATE_ERROR lockout on Android Auto).
+        player.updateCarErrorPresentation(TrackInfoPlayer.CarErrorPresentation.Recovering)
+        assertNull(player.playerError)
+        assertEquals(Player.STATE_BUFFERING, player.playbackState)
+
+        // FailedNonBlocking: presents paused state with clear label and keeps Play/Next/Prev unlocked.
+        player.updateCarErrorPresentation(TrackInfoPlayer.CarErrorPresentation.FailedNonBlocking("Station unavailable"))
+        assertNull(player.playerError)
+        assertEquals(Player.STATE_READY, player.playbackState)
+        assertFalse(player.playWhenReady)
+        assertEquals("Station unavailable", player.mediaMetadata.displayTitle?.toString())
+        assertEquals(station.name, player.mediaMetadata.subtitle?.toString())
+        assertTrue(player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+        assertTrue(player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+
+        // Pressing Play retries cleanly even though the underlying player still had playWhenReady=true.
+        player.play()
+        assertEquals(1, nav.retries)
+        assertEquals(1, fake.prepareCalls)
+        assertEquals(1, fake.playCalls)
+    }
 }
