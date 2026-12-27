@@ -1,0 +1,38 @@
+<resources>
+    <string name="shortcut_last_station_short">Última emisora</string>
+    <string name="shortcut_last_station_long">Abrir la última emisora lista para reproducir</string>
+    <string name="widget_description">Emisora actual, controles de reproducción y acceso rápido a tus favoritos fijados</string>
+    <string name="widget_subtitle_default">Toca para sintonizar</string>
+    <string name="widget_play_pause_desc">Reproducir o pausar la radio</string>
+    <string name="tile_no_station">Aún no hay emisora</string>
+    <string name="tile_connecting">Conectando…</string>
+    <string name="tile_playing">Reproduciendo</string>
+    <string name="tile_tap_to_play">Toca para reproducir</string>
+    <string name="shortcut_play_last_short">Reproducir última emisora</string>
+    <string name="shortcut_play_last_long">Iniciar la reproducción de la última emisora</string>
+    <string name="support_prompt_title">¿Disfrutas Nipper FM?</string>
+    <string name="support_prompt_body">Si quieres apoyar su desarrollo continuo, puedes invitarme un café. Es completamente opcional.</string>
+    <string name="support_project">Apoyar el proyecto</string>
+    <string name="support_maybe_later">Quizás más tarde</string>
+    <string name="support_dont_ask_again">No volver a preguntar</string>
+    <string name="support_browser_unavailable">No hay ningún navegador disponible para abrir la página de apoyo.</string>
+    <string name="support_preference_error">No se pudo guardar tu elección. Inténtalo de nuevo.</string>
+    <string name="sleep_sounds_channel_name">Sonidos para dormir</string>
+
+    <string name="nav_explore">Explorar</string>
+    <string name="nav_favorites">Favoritos</string>
+    <string name="nav_podcasts">Pódcasts</string>
+    <string name="nav_sleep">Sueño</string>
+    <string name="home_two_pane_empty">Elige una emisora o un pódcast para empezar a escuchar</string>
+    <string name="mini_player_sleep_track">Pista</string>
+    <string name="mini_player_open_now_playing">Abrir Reproduciendo ahora</string>
+    <string name="playback_status_wifi_only">Solo Wi-Fi</string>
+    <string name="playback_status_playing">Reproduciendo</string>
+    <string name="playback_status_live">En vivo</string>
+    <string name="playback_status_buffering">Cargando…</string>
+    <string name="playback_status_reconnecting">Reconectando…</string>
+    <string name="playback_status_paused">En pausa</string>
+    <string name="playback_status_unavailable">No disponible</string>
+    <string name="action_play">Reproducir</string>
+    <string name="action_pause">Pausar</string>
+</resources>

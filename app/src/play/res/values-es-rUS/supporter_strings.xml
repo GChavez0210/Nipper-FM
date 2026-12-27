@@ -1,0 +1,10 @@
+<resources>
+    <string name="supporter_purchase">Hazte Fan</string>
+    <string name="supporter_price">Compra única · %1$s</string>
+    <string name="supporter_description">Si disfrutas esta app y quieres apoyar nuestro trabajo, puedes convertirte en Nipper Fan. Tu apoyo ayuda a continuar el desarrollo y abre la puerta a futuros proyectos.</string>
+    <string name="supporter_pending">Tu compra está pendiente en Google Play.</string>
+    <string name="supporter_confirming">Confirmando tu compra con Google Play…</string>
+    <string name="supporter_loading">Consultando Google Play…</string>
+    <string name="supporter_unavailable">La insignia no está disponible en este momento en Google Play.</string>
+    <string name="supporter_retry">Intentar de nuevo</string>
+</resources>

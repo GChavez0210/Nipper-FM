@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +74,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.openradio.R
 import app.openradio.domain.PlaybackStatus
 import app.openradio.playback.CastPlatform
 import app.openradio.ui.components.TrackCover
@@ -295,7 +297,7 @@ private fun HomeScreen(
                     Box(Modifier.weight(0.9f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         if (!ui.hasActiveMedia) {
                             Text(
-                                "Choose a station or podcast to start listening",
+                                stringResource(R.string.home_two_pane_empty),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -324,28 +326,28 @@ private fun FloatingDockBar(
     ) {
         DockTabItem(
             selected = selectedTab == 0,
-            label = "Explore",
+            label = stringResource(R.string.nav_explore),
             icon = if (selectedTab == 0) Icons.Filled.Explore else Icons.Outlined.Explore,
             onClick = { onSelectTab(0) },
             modifier = Modifier.weight(1f),
         )
         DockTabItem(
             selected = selectedTab == 1,
-            label = "Favorites",
+            label = stringResource(R.string.nav_favorites),
             icon = if (selectedTab == 1) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             onClick = { onSelectTab(1) },
             modifier = Modifier.weight(1f),
         )
         DockTabItem(
             selected = selectedTab == 2,
-            label = "Podcasts",
+            label = stringResource(R.string.nav_podcasts),
             icon = if (selectedTab == 2) Icons.Filled.Podcasts else Icons.Outlined.Podcasts,
             onClick = { onSelectTab(2) },
             modifier = Modifier.weight(1f),
         )
         DockTabItem(
             selected = selectedTab == 3,
-            label = "Sleep",
+            label = stringResource(R.string.nav_sleep),
             icon = if (selectedTab == 3) Icons.Filled.Bedtime else Icons.Outlined.Bedtime,
             onClick = { onSelectTab(3) },
             modifier = Modifier.weight(1f),
@@ -410,19 +412,23 @@ private fun MiniPlayer(vm: AppViewModel, onClick: () -> Unit) {
         }
     }
     val sleepText = if (ui.sleepAtEndOfTrack) {
-        "Track"
+        stringResource(R.string.mini_player_sleep_track)
     } else if (ui.sleepEndsAtMs > 0) {
         val total = ((ui.sleepEndsAtMs - now).coerceAtLeast(0) / 1000).toInt()
         "%d:%02d".format(total / 60, total % 60)
     } else {
         null
     }
-    val statusText = if (ui.wifiOnlyBlocked) "Wi-Fi only" else when (ui.status) {
-        PlaybackStatus.Live -> if (podcast != null) "Playing" else "Live"
-        PlaybackStatus.Buffering -> "Buffering…"
-        PlaybackStatus.Reconnecting -> "Reconnecting…"
-        PlaybackStatus.Paused -> "Paused"
-        PlaybackStatus.Unavailable -> "Unavailable"
+    val statusText = if (ui.wifiOnlyBlocked) {
+        stringResource(R.string.playback_status_wifi_only)
+    } else when (ui.status) {
+        PlaybackStatus.Live -> stringResource(
+            if (podcast != null) R.string.playback_status_playing else R.string.playback_status_live,
+        )
+        PlaybackStatus.Buffering -> stringResource(R.string.playback_status_buffering)
+        PlaybackStatus.Reconnecting -> stringResource(R.string.playback_status_reconnecting)
+        PlaybackStatus.Paused -> stringResource(R.string.playback_status_paused)
+        PlaybackStatus.Unavailable -> stringResource(R.string.playback_status_unavailable)
         PlaybackStatus.None -> ""
     }
 
@@ -442,7 +448,10 @@ private fun MiniPlayer(vm: AppViewModel, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .glassSurface(shape = shape, tint = ambientTint)
-            .clickable(onClick = onClick)
+            .clickable(
+                onClickLabel = stringResource(R.string.mini_player_open_now_playing),
+                onClick = onClick,
+            )
             .pointerInput(Unit) {
                 var dragY = 0f
                 detectVerticalDragGestures(
@@ -529,7 +538,9 @@ private fun MiniPlayer(vm: AppViewModel, onClick: () -> Unit) {
             ) {
                 Icon(
                     if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    contentDescription = stringResource(
+                        if (isPlaying) R.string.action_pause else R.string.action_play,
+                    ),
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(26.dp),
                 )

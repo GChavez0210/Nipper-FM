@@ -1,11 +1,11 @@
 <resources>
-    <string name="app_name">Nipper FM</string>
+    <string name="app_name" translatable="false">Nipper FM</string>
     <string name="shortcut_last_station_short">Last Station</string>
     <string name="shortcut_last_station_long">Open last station ready to start</string>
     <string name="widget_description">Current station, playback controls, and quick access to pinned presets</string>
     <string name="widget_subtitle_default">Tap to tune in</string>
     <string name="widget_play_pause_desc">Play or pause radio</string>
-    <string name="tile_label">Nipper FM</string>
+    <string name="tile_label" translatable="false">Nipper FM</string>
     <string name="tile_no_station">No station yet</string>
     <string name="tile_connecting">Connecting…</string>
     <string name="tile_playing">Playing</string>
@@ -20,4 +20,21 @@
     <string name="support_browser_unavailable">No browser is available to open the support page.</string>
     <string name="support_preference_error">Couldn’t save your choice. Please try again.</string>
     <string name="sleep_sounds_channel_name">Sleep sounds</string>
+
+    <string name="nav_explore">Explore</string>
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_podcasts">Podcasts</string>
+    <string name="nav_sleep">Sleep</string>
+    <string name="home_two_pane_empty">Choose a station or podcast to start listening</string>
+    <string name="mini_player_sleep_track">Track</string>
+    <string name="mini_player_open_now_playing">Open Now Playing</string>
+    <string name="playback_status_wifi_only">Wi-Fi only</string>
+    <string name="playback_status_playing">Playing</string>
+    <string name="playback_status_live">Live</string>
+    <string name="playback_status_buffering">Buffering…</string>
+    <string name="playback_status_reconnecting">Reconnecting…</string>
+    <string name="playback_status_paused">Paused</string>
+    <string name="playback_status_unavailable">Unavailable</string>
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
 </resources>
