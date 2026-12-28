@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -108,11 +109,12 @@ fun AppRoot(vm: AppViewModel) {
     val nav = rememberNavController()
     var homeTab by rememberSaveable { mutableIntStateOf(vm.favoritesPrefs.value.startTab.tabIndex) }
     val snackbar = remember { SnackbarHostState() }
+    val resources = LocalResources.current
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
         try {
-            snackbar.showSnackbar(m)
+            snackbar.showSnackbar(m.resolve(resources))
         } finally {
             vm.messageShown()
         }

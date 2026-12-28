@@ -2,9 +2,12 @@ package app.openradio.ui
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.openradio.AppContainer
+import app.openradio.R
 import app.openradio.data.StationLogoStorage
 import app.openradio.data.remote.StationDirectory
 import app.openradio.domain.BackupCodec
@@ -105,10 +108,16 @@ class AppViewModel(
     private val _filters = MutableStateFlow(FilterOptions())
     val filters = _filters.asStateFlow()
 
-    private val _messages = MutableStateFlow<String?>(null)
-    val message = _messages.asStateFlow()
+    private val _messages = MutableStateFlow<UiMessage?>(null)
+    val message: StateFlow<UiMessage?> = _messages.asStateFlow()
     fun messageShown() { _messages.value = null }
-    fun showMessage(msg: String) { _messages.value = msg }
+    fun showMessage(msg: String) { _messages.value = UiMessage.Literal(msg) }
+    private fun showMessage(@StringRes resId: Int, vararg args: Any) {
+        _messages.value = UiMessage.StringRes(resId, args.toList())
+    }
+    private fun showPluralMessage(@PluralsRes resId: Int, quantity: Int, vararg args: Any) {
+        _messages.value = UiMessage.PluralRes(resId, quantity, args.toList())
+    }
 
     init {
         playback.connect()
@@ -174,7 +183,7 @@ class AppViewModel(
 
     fun selectStreamFeed(feed: StreamFeed) {
         playback.selectStreamFeed(feed)
-        _messages.value = "Switched feed: ${feed.qualityBadge}"
+        showMessage("Switched feed: ${feed.qualityBadge}")
     }
 
     private val _pendingOpenSleepTimer = MutableStateFlow(false)
@@ -215,7 +224,7 @@ class AppViewModel(
                 playback.prepareReady(target)
                 onNavigateToNowPlaying()
             } else {
-                _messages.value = "No recently played station yet."
+                showMessage("No recently played station yet.")
             }
         }
     }
@@ -238,7 +247,7 @@ class AppViewModel(
     fun playStationShortcut(stationId: String) {
         viewModelScope.launch {
             val station = repo.resolveForPlayback(stationId)
-            if (station != null) play(station) else _messages.value = "Station unavailable."
+            if (station != null) play(station) else showMessage("Station unavailable.")
         }
     }
 
@@ -262,7 +271,7 @@ class AppViewModel(
     fun playLastStationNow() {
         viewModelScope.launch {
             val target = repo.recentsNow().firstOrNull() ?: repo.carPresetsNow().firstOrNull()
-            if (target != null) play(target) else _messages.value = "No recently played station yet."
+            if (target != null) play(target) else showMessage("No recently played station yet.")
         }
     }
 
@@ -282,9 +291,9 @@ class AppViewModel(
         val chosen = SurprisePicker.pick(candidates, recentIds, currentId)
         if (chosen != null) {
             play(chosen)
-            _messages.value = "Surprise Me: ${chosen.name}"
+            showMessage(R.string.msg_surprise_me, chosen.name)
         } else {
-            _messages.value = "No stations loaded to pick from yet."
+            showMessage(R.string.msg_surprise_me_empty)
         }
     }
 
@@ -302,7 +311,7 @@ class AppViewModel(
         viewModelScope.launch {
             repo.createGroup(clean)
             _selectedGroup.value = clean
-            _messages.value = "Created collection \"$clean\""
+            showMessage(R.string.msg_collection_created, clean)
         }
     }
 
@@ -310,7 +319,7 @@ class AppViewModel(
         viewModelScope.launch {
             repo.deleteGroup(name)
             if (_selectedGroup.value == name) _selectedGroup.value = null
-            _messages.value = "Removed collection \"$name\""
+            showMessage(R.string.msg_collection_removed, name)
         }
     }
 
@@ -319,9 +328,9 @@ class AppViewModel(
             repo.setFavorite(station, favorite = true, groupName = groupName)
             if (groupName == null) {
                 repo.setStationGroup(station.id, null)
-                _messages.value = "Moved ${station.name} to All Favorites"
+                showMessage(R.string.msg_station_moved_all_favorites, station.name)
             } else {
-                _messages.value = "Added ${station.name} to $groupName"
+                showMessage(R.string.msg_station_added_to_collection, station.name, groupName)
             }
         }
     }
@@ -330,10 +339,15 @@ class AppViewModel(
         viewModelScope.launch {
             repo.setStationGroups(station, groups)
             val clean = groups.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
-            _messages.value = when (clean.size) {
-                0 -> "Removed ${station.name} from collections"
-                1 -> "Saved ${station.name} in ${clean.first()}"
-                else -> "Saved ${station.name} in ${clean.size} collections"
+            when (clean.size) {
+                0 -> showMessage(R.string.msg_station_removed_from_collections, station.name)
+                1 -> showMessage(R.string.msg_station_saved_in_collection, station.name, clean.first())
+                else -> showPluralMessage(
+                    R.plurals.msg_station_saved_in_collections,
+                    clean.size,
+                    station.name,
+                    clean.size,
+                )
             }
         }
     }
@@ -341,13 +355,13 @@ class AppViewModel(
     fun setStationCustomLogoUrl(station: Station, rawUrl: String) {
         val clean = rawUrl.trim()
         if (!StationLogoStorage.isRemoteUrl(clean)) {
-            _messages.value = "Enter a valid http:// or https:// image URL."
+            showMessage(R.string.station_logo_invalid_url)
             return
         }
         viewModelScope.launch {
             val updated = repo.setCustomLogo(station, clean)
             playback.updateStationLogo(updated.id, updated.customLogoUrl)
-            _messages.value = "Updated logo for ${station.name}"
+            showMessage(R.string.msg_station_logo_updated, station.name)
         }
     }
 
@@ -355,12 +369,12 @@ class AppViewModel(
         viewModelScope.launch {
             val localUri = container.logoStorage.importFromUri(context, station.id, uri)
             if (localUri == null) {
-                _messages.value = "Couldn't read the selected image."
+                showMessage(R.string.msg_station_logo_read_error)
                 return@launch
             }
             val updated = repo.setCustomLogo(station, localUri)
             playback.updateStationLogo(updated.id, updated.customLogoUrl)
-            _messages.value = "Updated logo for ${station.name}"
+            showMessage(R.string.msg_station_logo_updated, station.name)
         }
     }
 
@@ -368,14 +382,14 @@ class AppViewModel(
         viewModelScope.launch {
             val updated = repo.setCustomLogo(station, null)
             playback.updateStationLogo(updated.id, null)
-            _messages.value = "Removed custom logo for ${station.name}"
+            showMessage(R.string.msg_station_logo_removed, station.name)
         }
     }
 
     fun previewCustomStream(name: String, url: String): Boolean {
         val preview = CustomStreamBuilder.build(name.ifBlank { "Custom Stream Preview" }, url)
         if (preview == null) {
-            _messages.value = "Enter a valid http:// or https:// stream URL."
+            showMessage(R.string.msg_custom_stream_invalid_url)
             return false
         }
         play(preview)
@@ -393,9 +407,9 @@ class AppViewModel(
             val cleanLogo = customLogoUrl?.trim()?.takeIf { it.isNotEmpty() }
             val saved = repo.saveCustomStream(name, url, groupNames, cleanLogo)
             if (saved == null) {
-                _messages.value = "Enter both a station name and a valid http(s):// stream URL."
+                showMessage(R.string.msg_custom_stream_name_and_url_required)
             } else {
-                _messages.value = "Saved custom stream \"${saved.name}\""
+                showMessage(R.string.msg_custom_stream_saved, saved.name)
                 onSaved(saved)
             }
         }
@@ -414,7 +428,7 @@ class AppViewModel(
         val title = ui.trackTitle ?: return
         viewModelScope.launch {
             if (repo.bookmarkTrack(station, title)) {
-                _messages.value = "Bookmarked \"$title\""
+                showMessage("Bookmarked \"$title\"")
             }
         }
     }
@@ -426,7 +440,7 @@ class AppViewModel(
     fun resetDataUsage() {
         viewModelScope.launch {
             container.usage.reset()
-            _messages.value = "Data usage counters reset."
+            showMessage("Data usage counters reset.")
         }
     }
 
@@ -439,7 +453,7 @@ class AppViewModel(
     fun clearErrorLog() {
         viewModelScope.launch {
             container.errorLog.clear()
-            _messages.value = "Playback error log cleared."
+            showMessage("Playback error log cleared.")
         }
     }
 
@@ -468,14 +482,14 @@ class AppViewModel(
             container.preferences.setThemeMode(prefs.themeMode)
             container.preferences.setDarkStyle(prefs.darkStyle)
             container.preferences.setAccent(prefs.accent)
-            _messages.value = if (replace) "Backup restored (replaced setup)." else "Backup merged with your current setup."
+            showMessage(if (replace) "Backup restored (replaced setup)." else "Backup merged with your current setup.")
         }
     }
 
     fun togglePin(station: Station, pinned: Boolean) {
         viewModelScope.launch {
             if (pinned) repo.unpin(station.id)
-            else if (!repo.pin(station.id)) _messages.value = "Car presets are full (${PresetOrdering.MAX_PINS}). Unpin one first."
+            else if (!repo.pin(station.id)) showMessage(R.string.msg_car_presets_full, PresetOrdering.MAX_PINS)
         }
     }
 

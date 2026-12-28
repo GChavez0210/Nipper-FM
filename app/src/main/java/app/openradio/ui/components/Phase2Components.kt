@@ -10,6 +10,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.openradio.R
 import app.openradio.domain.AudioVisualizerMath
 import app.openradio.ui.theme.LocalNeumorphicStyle
 import app.openradio.ui.theme.neuInset
@@ -152,7 +154,7 @@ fun CompactNeuSearchField(
             ) {
                 Icon(
                     Icons.Filled.Close,
-                    contentDescription = "Clear search",
+                    contentDescription = stringResource(R.string.search_clear_desc),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
@@ -532,9 +534,10 @@ fun LiveAudioVisualizerPanel(audioSessionId: Int, isPlaying: Boolean) {
     }
 
     val accent = MaterialTheme.colorScheme.primary
+    val spectrumDesc = stringResource(R.string.live_audio_spectrum_desc)
     Canvas(
         Modifier.fillMaxWidth().height(44.dp)
-            .semantics { contentDescription = "Live audio spectrum" },
+            .semantics { contentDescription = spectrumDesc },
     ) {
         val gap = size.width / bands.size
         val barWidth = gap * 0.56f

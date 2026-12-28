@@ -37,4 +37,181 @@
     <string name="playback_status_unavailable">Unavailable</string>
     <string name="action_play">Play</string>
     <string name="action_pause">Pause</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_save">Save</string>
+    <string name="action_close">Close</string>
+    <string name="action_create">Create</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_back">Back</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_options">Options</string>
+
+    <!-- Explore -->
+    <string name="explore_add_custom_stream">Add custom stream</string>
+    <string name="explore_search_placeholder">Search station, city, or MHz</string>
+    <string name="explore_voice_prompt">Say a station, city, callsign, or genre</string>
+    <string name="explore_voice_unavailable">Voice search isn’t available on this device.</string>
+    <string name="explore_voice_search_desc">Voice search</string>
+    <string name="explore_chip_trending">Trending</string>
+    <string name="explore_chip_all_countries">All countries</string>
+    <string name="explore_chip_all_genres">All genres</string>
+    <string name="explore_chip_surprise_me">Surprise Me</string>
+    <string name="explore_directory_unavailable">Directory unavailable</string>
+    <string name="explore_directory_unavailable_body">Check your connection and try again.</string>
+    <string name="explore_no_stations">No stations found</string>
+    <string name="explore_no_stations_body">Try another station name, city, or genre.</string>
+    <string name="explore_moods_and_genres">Moods &amp; Genres</string>
+    <string name="explore_trending_in">Trending in %1$s</string>
+    <string name="explore_trending_near_you">Trending Near You</string>
+    <string name="explore_results">Results</string>
+    <string name="explore_picker_country">Country</string>
+    <string name="explore_picker_genres">Browse genres</string>
+    <string name="explore_picker_filter_country">Filter country…</string>
+    <string name="explore_picker_filter_genres">Filter browse genres…</string>
+    <string name="explore_picker_error">Couldn’t load the list</string>
+    <string name="explore_picker_no_matches">No matches for “%1$s”</string>
+
+    <!-- Moods & translatable genres (display labels only; query tags stay stable) -->
+    <string name="mood_chill">Chill &amp; Ambient</string>
+    <string name="mood_focus">Focus &amp; Lo-Fi</string>
+    <string name="mood_late_night">Late Night</string>
+    <string name="mood_jazz">Jazz &amp; Soul</string>
+    <string name="mood_classical">Classical</string>
+    <string name="mood_rock">Indie &amp; Rock</string>
+    <string name="mood_electronic">Synth &amp; Electronic</string>
+    <string name="mood_news">News &amp; Talk</string>
+
+    <string name="genre_electronic">Electronic</string>
+    <string name="genre_classical">Classical</string>
+    <string name="genre_latin">Latin</string>
+    <string name="genre_alternative">Alternative</string>
+    <string name="genre_ambient">Ambient</string>
+    <string name="genre_oldies">Oldies</string>
+    <string name="genre_news">News</string>
+    <string name="genre_talk">Talk</string>
+    <string name="genre_sports">Sports</string>
+
+    <!-- Favorites -->
+    <string name="favorites_show_list">Show favorites as a list</string>
+    <string name="favorites_show_grid">Show favorites as a grid</string>
+    <string name="favorites_manage_car_presets">Manage Android Auto car presets</string>
+    <string name="favorites_empty_title">No favorites yet</string>
+    <string name="favorites_empty_body">Tap the heart on any station in Explore to save it here, or add a custom stream URL.</string>
+    <string name="favorites_filter_placeholder">Filter favorites</string>
+    <string name="favorites_reorder">Reorder favorites</string>
+    <string name="favorites_reorder_group">Reorder %1$s</string>
+    <string name="favorites_collection_all">All (%1$d)</string>
+    <string name="favorites_collection_new_chip">+ New</string>
+    <string name="favorites_collection_delete_chip">Delete “%1$s”</string>
+    <string name="favorites_quick_play">Quick Play</string>
+    <string name="favorites_saved_stations">Saved Stations</string>
+    <string name="favorites_no_matches">No matches</string>
+    <string name="favorites_no_matches_body">No favorites match “%1$s”.</string>
+    <string name="favorites_empty_collection_title">No stations in %1$s</string>
+    <string name="favorites_empty_collection_body">Open a station’s menu (⋮) to assign it to this collection.</string>
+    <string name="favorites_options_for">Options for %1$s</string>
+    <string name="favorites_recently_played">Recently Played</string>
+    <string name="favorites_not_in_collection">Not in any collection</string>
+    <string name="favorites_manage_collections">Manage collections</string>
+    <string name="favorites_manage_collections_hint">Add to Commute, Late Night…</string>
+    <string name="favorites_remove_car_preset">Remove from car presets</string>
+    <string name="favorites_pin_car_preset">Pin to Android Auto presets</string>
+    <plurals name="favorites_car_preset_slots">
+        <item quantity="one">%1$d of %2$d slot used</item>
+        <item quantity="other">%1$d of %2$d slots used</item>
+    </plurals>
+    <string name="favorites_change_custom_logo">Change custom logo</string>
+    <string name="favorites_set_custom_logo">Set custom station logo</string>
+    <string name="favorites_custom_logo_subtitle">Choose a device image or image URL</string>
+    <string name="favorites_remove_from_favorites">Remove from favorites</string>
+    <string name="favorites_remove_from_favorites_subtitle">Also removes it from collections and car presets</string>
+    <string name="favorites_delete_collection_title">Delete “%1$s”?</string>
+    <string name="favorites_delete_collection_body">Stations in this collection will stay in your Favorites.</string>
+    <string name="favorites_failed_last_attempt">Failed last attempt</string>
+    <string name="favorites_car_presets_title">Android Auto Presets</string>
+    <string name="favorites_car_presets_subtitle">Ordered presets appear as station-logo tiles on your car dashboard.</string>
+    <string name="favorites_car_presets_empty">No presets pinned yet. Tap the car icon next to any favorite below.</string>
+    <string name="favorites_car_presets_add">Add from Favorites</string>
+    <string name="favorites_move_station_up">Move %1$s up</string>
+    <string name="favorites_move_station_down">Move %1$s down</string>
+    <string name="favorites_new_collection">New collection</string>
+    <string name="favorites_collection_name">Collection name</string>
+
+    <!-- Sort labels (display only; FavoriteSort.name stays stable) -->
+    <string name="sort_recently_added">Recently added</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_country">Country</string>
+    <string name="sort_recently_played">Recently played</string>
+    <string name="sort_custom">Custom order</string>
+
+    <!-- Reorder sheet -->
+    <string name="reorder_instructions">Drag the handle, or long-press a station. Android Auto and next/previous follow this order.</string>
+    <string name="reorder_save_order">Save order</string>
+    <string name="reorder_move_up">Move up</string>
+    <string name="reorder_move_to_top">Move to top</string>
+    <string name="reorder_move_down">Move down</string>
+    <string name="reorder_move_to_bottom">Move to bottom</string>
+
+    <!-- Shared components -->
+    <string name="album_artwork_desc">Album artwork</string>
+    <string name="favorite_remove_desc">Remove %1$s from favorites</string>
+    <string name="favorite_add_desc">Add %1$s to favorites</string>
+    <string name="pin_remove_desc">Remove %1$s from car presets</string>
+    <string name="pin_add_desc">Add %1$s to car presets</string>
+    <string name="status_chip_live">LIVE</string>
+    <string name="status_chip_replaying">REPLAYING</string>
+    <string name="status_chip_buffering">BUFFERING</string>
+    <string name="status_chip_reconnecting">RECONNECTING</string>
+    <string name="status_chip_reconnecting_progress">RECONNECTING %1$d/%2$d</string>
+    <string name="status_chip_paused">PAUSED</string>
+    <string name="status_chip_unavailable">UNAVAILABLE</string>
+    <string name="resume_listening">Resume listening</string>
+    <string name="custom_stream_hint_default">Supports HLS (.m3u8), Icecast, and Shoutcast http(s):// streams</string>
+    <string name="custom_stream_hint_invalid">Enter a valid http:// or https:// stream URL</string>
+    <string name="custom_stream_hint_hls">Detected format: HLS / M3U8 stream</string>
+    <string name="custom_stream_hint_direct">Detected format: Icecast / Shoutcast direct stream</string>
+    <string name="custom_stream_station_name">Station name</string>
+    <string name="custom_stream_station_name_placeholder">e.g. SomaFM Groove Salad</string>
+    <string name="custom_stream_url">Stream URL</string>
+    <string name="custom_stream_url_placeholder">https://…/stream.mp3 or .m3u8</string>
+    <string name="custom_stream_logo_url">Logo image URL (optional)</string>
+    <string name="custom_stream_collections_optional">Collections (optional — choose any)</string>
+    <string name="custom_stream_preview">Preview stream</string>
+    <string name="custom_stream_save">Save to Favorites</string>
+    <string name="group_assign_title">Collections for %1$s</string>
+    <string name="group_assign_description">A station can belong to multiple collections. Android Auto presets stay independently ordered.</string>
+    <string name="group_assign_create_desc">Create collection</string>
+    <string name="group_assign_change_logo">Change station logo</string>
+    <string name="station_logo_title">Logo for %1$s</string>
+    <string name="station_logo_missing_hint">Radio Browser has no logo for this station. Pick an image from your device or enter an image URL. Custom logos are included in backups.</string>
+    <string name="station_logo_override_hint">Override this station’s logo with a device image or an image URL. Custom logos are included in backups.</string>
+    <string name="station_logo_choose_device">Choose image from device</string>
+    <string name="station_logo_paste_url">Or paste image URL</string>
+    <string name="station_logo_invalid_url">Enter a valid http:// or https:// image URL.</string>
+    <string name="station_logo_remove">Remove custom logo</string>
+    <string name="station_logo_save_url">Save URL</string>
+    <string name="search_clear_desc">Clear search</string>
+    <string name="live_audio_spectrum_desc">Live audio spectrum</string>
+
+    <!-- Snackbar messages (Explore & Favorites actions) -->
+    <string name="msg_surprise_me">Surprise Me: %1$s</string>
+    <string name="msg_surprise_me_empty">No stations loaded to pick from yet.</string>
+    <string name="msg_collection_created">Created collection “%1$s”</string>
+    <string name="msg_collection_removed">Removed collection “%1$s”</string>
+    <string name="msg_station_moved_all_favorites">Moved %1$s to All Favorites</string>
+    <string name="msg_station_added_to_collection">Added %1$s to %2$s</string>
+    <string name="msg_station_removed_from_collections">Removed %1$s from collections</string>
+    <string name="msg_station_saved_in_collection">Saved %1$s in %2$s</string>
+    <plurals name="msg_station_saved_in_collections">
+        <item quantity="one">Saved %1$s in %2$d collection</item>
+        <item quantity="other">Saved %1$s in %2$d collections</item>
+    </plurals>
+    <string name="msg_station_logo_updated">Updated logo for %1$s</string>
+    <string name="msg_station_logo_read_error">Couldn’t read the selected image.</string>
+    <string name="msg_station_logo_removed">Removed custom logo for %1$s</string>
+    <string name="msg_custom_stream_invalid_url">Enter a valid http:// or https:// stream URL.</string>
+    <string name="msg_custom_stream_name_and_url_required">Enter both a station name and a valid http(s):// stream URL.</string>
+    <string name="msg_custom_stream_saved">Saved custom stream “%1$s”</string>
+    <string name="msg_car_presets_full">Car presets are full (%1$d). Unpin one first.</string>
 </resources>
