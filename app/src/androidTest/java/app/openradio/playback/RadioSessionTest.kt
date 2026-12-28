@@ -996,6 +996,12 @@ class RadioSessionTest {
             // Connect a legacy platform MediaController (same transport path as Android Auto head units).
             var legacyBrowser: android.media.browse.MediaBrowser? = null
             try {
+                // The service builds the queue from saved stations, not from the list a controller sends.
+                listOf(goodPrev, broken, goodNext).forEach {
+                    app.container.stations.setFavorite(it, true)
+                    app.container.stations.pin(it.id)
+                }
+
                 val connected = kotlinx.coroutines.CompletableDeferred<android.media.session.MediaController>()
                 val callback = object : android.media.browse.MediaBrowser.ConnectionCallback() {
                     override fun onConnected() {
@@ -1016,6 +1022,9 @@ class RadioSessionTest {
                 browser.prepare()
                 browser.play()
                 withTimeout(15_000) { while (browser.playerError == null) delay(25) }
+                assertEquals(MediaIds.station(broken.id), browser.currentMediaItem?.mediaId)
+                assertTrue("Expected a station after the broken one", browser.hasNextMediaItem())
+                assertTrue("Expected a station before the broken one", browser.hasPreviousMediaItem())
 
                 // 2. Skipping Next via the legacy controller must clear the error, prepare, and play Good Next.
                 legacy.transportControls.skipToNext()
@@ -1036,6 +1045,7 @@ class RadioSessionTest {
                 assertNull(browser.playerError)
             } finally {
                 legacyBrowser?.disconnect()
+                listOf(goodPrev, broken, goodNext).forEach { app.container.stations.setFavorite(it, false) }
             }
         }
     }
