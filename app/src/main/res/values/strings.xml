@@ -508,4 +508,154 @@
     <string name="sleep_credits_license">Licence: %1$s</string>
     <string name="sleep_credits_source">Source: %1$s</string>
     <string name="sleep_credits_modifications">Modifications: %1$s</string>
+
+    <!-- Batch 6: Settings, audio, routines, and About -->
+    <string name="about_title">About</string>
+    <string name="about_logo_desc">Nipper FM logo</string>
+    <string name="about_body">Nipper FM lets you listen to live radio from around the world. Discover new stations, save your favorites, and quickly return to stations you’ve listened to recently.</string>
+    <string name="about_sleep_credits">Sleep sound credits</string>
+
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_playback">Playback &amp; Audio</string>
+    <string name="settings_section_favorites">Favorites &amp; Start Screen</string>
+    <string name="settings_section_favorites_topbar">Favorites &amp; Start Screen</string>
+    <string name="settings_section_android_auto" translatable="false">Android Auto</string>
+    <string name="settings_section_routines">Scheduled Listening</string>
+    <string name="settings_section_backup">Backup &amp; Diagnostics</string>
+    <string name="settings_section_backup_topbar">Backup &amp; Diagnostics</string>
+    <string name="settings_about_title">About Nipper FM</string>
+    <string name="settings_about_subtitle">Version, credits &amp; open source</string>
+
+    <string name="settings_hub_playback_subtitle">%1$s · EQ: %2$s</string>
+    <string name="settings_hub_favorites_subtitle">Opens on %1$s · Sort: %2$s</string>
+    <string name="settings_hub_auto_subtitle">%1$s · Play starts %2$s</string>
+    <string name="settings_hub_auto_tiles">Grid tiles</string>
+    <string name="settings_hub_auto_list">List rows</string>
+    <string name="settings_hub_routines_subtitle">Wake-up alarms &amp; recurring station routines</string>
+    <string name="settings_hub_backup_subtitle">JSON backup &amp; error logs</string>
+
+    <string name="settings_appearance_preview">Preview</string>
+    <string name="settings_appearance_theme">Theme</string>
+    <string name="settings_appearance_dark_surface">Dark surface</string>
+    <string name="settings_appearance_accent_color">Accent color</string>
+    <string name="settings_accent_selected_desc">%1$s, selected</string>
+
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="dark_style_obsidian">Soft Dark</string>
+    <string name="dark_style_obsidian_sub">Deep obsidian surfaces with subtle tactile highlights</string>
+    <string name="dark_style_true_black">High-Contrast Flat</string>
+    <string name="dark_style_true_black_sub">Pure black OLED surfaces with crisp borders</string>
+
+    <string name="accent_cyan">Cyan</string>
+    <string name="accent_amber">Amber</string>
+    <string name="accent_violet">Violet</string>
+    <string name="accent_emerald">Emerald</string>
+    <string name="accent_crimson">Crimson</string>
+    <string name="accent_coral">Coral</string>
+    <string name="accent_graphite">Graphite</string>
+    <string name="accent_blue">Blue</string>
+
+    <string name="buffer_profile_standard">Standard</string>
+    <string name="buffer_profile_standard_sub">Balanced playback</string>
+    <string name="buffer_profile_cellular">Cellular Saver</string>
+    <string name="buffer_profile_cellular_sub">Fewer dropouts</string>
+    <string name="buffer_profile_low_latency">Quick Tune</string>
+    <string name="buffer_profile_low_latency_sub">Starts faster</string>
+
+    <string name="eq_title">Equalizer</string>
+    <string name="eq_swipe_hint">Swipe curve to switch</string>
+    <string name="eq_previous_desc">Previous EQ preset</string>
+    <string name="eq_next_desc">Next EQ preset</string>
+    <string name="eq_curve_desc">EQ curve. Swipe left or right to change preset.</string>
+    <string name="eq_preset_flat">Flat</string>
+    <string name="eq_preset_warm_broadcast">Warm FM</string>
+    <string name="eq_preset_voice_clarity">Voice / Talk</string>
+    <string name="eq_preset_bass_boost">Deep Bass</string>
+    <string name="eq_preset_jazz_acoustic">Hi-Fi Acoustic</string>
+    <string name="eq_preset_late_night">Late Night</string>
+
+    <string name="settings_sound_and_eq">Sound &amp; Equalizer</string>
+    <string name="settings_spatial_audio">Spatial audio</string>
+    <string name="settings_loudness_norm">Loudness normalization</string>
+    <string name="settings_streaming_behavior">Streaming &amp; Behavior</string>
+    <string name="settings_resume_headset">Resume when headphones reconnect</string>
+    <string name="settings_resume_headset_sub">Resumes after an audio device disconnects.</string>
+    <string name="settings_track_artwork">Look up album artwork</string>
+    <string name="settings_track_artwork_sub">When a station names the song, Nipper FM searches the iTunes catalog for its cover. Only the artist and title are sent.</string>
+    <string name="settings_buffer_profile">Buffer profile</string>
+    <string name="settings_data_usage">Data Usage</string>
+    <string name="settings_usage_this_month">This month</string>
+    <string name="settings_usage_last_month">Last month</string>
+    <string name="settings_usage_rate_note">%1$s at 128 kbps on mobile data.</string>
+    <string name="settings_usage_mobile_wifi">Mobile %1$s · Wi-Fi %2$s</string>
+    <string name="settings_usage_reset_counters">Reset counters</string>
+
+    <string name="settings_open_app_on">Open the app on</string>
+    <string name="settings_sort_favorites_by">Sort favorites by</string>
+    <string name="settings_sort_favorites_note">Saved across restarts. Android Auto lists favorites and Collections in this order, and next and previous follow it. For your own order, use the reorder button on the Favorites screen.</string>
+    <string name="settings_favorites_layout">Layout</string>
+    <string name="favorites_layout_list">List</string>
+    <string name="favorites_layout_grid">Grid</string>
+    <string name="settings_show_recents">Show Recently Played</string>
+    <string name="settings_show_recents_note">The Recently Played list and recent stations in Quick Play on the Favorites screen.</string>
+
+    <string name="settings_auto_last_station">Last station</string>
+    <string name="settings_auto_last_station_sub">Resume what you played last</string>
+    <string name="settings_auto_presets">Presets</string>
+    <string name="settings_auto_presets_sub">Your Android Auto presets</string>
+    <string name="settings_auto_all_favorites">All favorites</string>
+    <string name="settings_auto_collection">Collection</string>
+    <string name="settings_auto_empty_collection">Empty collection</string>
+    <string name="settings_auto_show_tiles">Show presets as tiles</string>
+    <string name="settings_auto_show_tiles_note">Presets and playlists appear as a grid of station logos instead of rows.</string>
+    <string name="settings_auto_skip_unavailable">Skip unavailable stations</string>
+    <string name="settings_auto_skip_unavailable_note">If a station fails to load in Android Auto, skip to the next one in the list or return to what was playing before.</string>
+    <string name="settings_auto_wheel_start">Steering wheel Play starts</string>
+    <string name="settings_auto_wheel_start_note">Also applies to Bluetooth play buttons and “Play Nipper FM”. Next and previous move through the chosen playlist, and start it when nothing is playing, for steering wheels without a Play button. Collections appear under Library in the car.</string>
+
+    <string name="settings_backup_restore">Backup &amp; Restore</string>
+    <string name="settings_backup_restore_note">Save or restore favorites, collections, car presets, custom streams, and appearance.</string>
+    <string name="settings_backup_export">Export</string>
+    <string name="settings_backup_restore_action">Restore</string>
+    <string name="settings_diagnostics">Diagnostics</string>
+    <string name="settings_diagnostics_note">Playback errors, retries and feed failovers are kept on this device only. Export the log to share it when reporting a problem.</string>
+    <plurals name="settings_diagnostics_entries">
+        <item quantity="one">%1$d entry.</item>
+        <item quantity="other">%1$d entries.</item>
+    </plurals>
+    <string name="settings_diagnostics_export_log">Export log</string>
+    <string name="settings_diagnostics_clear">Clear</string>
+
+    <string name="settings_restore_preview_title">Restore backup preview</string>
+    <string name="settings_restore_preview_note">Choose how to restore these items.</string>
+    <string name="settings_restore_row_collections">Collections</string>
+    <string name="settings_restore_row_car_presets">Car Presets</string>
+    <string name="settings_restore_row_custom_streams">Custom Streams</string>
+    <string name="settings_restore_row_custom_logos">Custom Logos</string>
+    <string name="settings_restore_replace">Replace</string>
+    <string name="settings_restore_merge">Merge</string>
+
+    <string name="msg_backup_exported">Backup exported.</string>
+    <string name="msg_backup_export_failed">Failed to export backup.</string>
+    <string name="msg_error_log_exported">Error log exported.</string>
+    <string name="msg_error_log_export_failed">Failed to export error log.</string>
+    <string name="msg_backup_invalid">Invalid backup file.</string>
+    <string name="msg_data_usage_reset">Data usage counters reset.</string>
+    <string name="msg_error_log_cleared">Playback error log cleared.</string>
+    <string name="msg_backup_restored_replaced">Backup restored (replaced setup).</string>
+    <string name="msg_backup_merged">Backup merged with your current setup.</string>
+
+    <string name="routines_intro">Tune in automatically on selected days. Wake-up routines start quietly and use your alarm sound if the stream fails.</string>
+    <string name="routines_enable_notifications">Enable notifications for wake-up alarms</string>
+    <string name="routines_allow_exact_alarms">Allow alarms and reminders</string>
+    <string name="routines_wake_up_badge">Wake-up</string>
+    <string name="routines_empty_stations">Favorite or play a station to add it to a routine.</string>
+    <string name="routines_add">Add routine</string>
+    <string name="routines_edit">Edit routine</string>
+    <string name="routines_days">Days</string>
+    <string name="routines_days_required_hint">Select at least one day to save.</string>
+    <string name="routines_wake_up_option">Wake-up routine</string>
+    <string name="routines_station">Station</string>
 </resources>

@@ -3,6 +3,7 @@ package app.openradio.ui.settings
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -36,16 +37,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.openradio.R
 import app.openradio.RadioApp
 import app.openradio.domain.Station
 import app.openradio.playback.ListeningRoutine
 import app.openradio.playback.ListeningRoutines
+import app.openradio.ui.formatRoutineTime
 import java.time.DayOfWeek
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.UUID
 
@@ -78,33 +80,36 @@ internal fun ListeningRoutinesSettings(modifier: Modifier = Modifier) {
         modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Tune in automatically on selected days. Wake-up routines start quietly and use your alarm sound if the stream fails.")
+        Text(stringResource(R.string.routines_intro))
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             OutlinedButton(onClick = {
                 context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-            }) { Text("Enable notifications for wake-up alarms") }
+            }) { Text(stringResource(R.string.routines_enable_notifications)) }
         }
         if (!canSchedule && Build.VERSION.SDK_INT >= 31) {
             OutlinedButton(onClick = {
                 context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri()))
-            }) { Text("Allow alarms and reminders") }
+            }) { Text(stringResource(R.string.routines_allow_exact_alarms)) }
         }
+        val locale = LocalLocale.current.platformLocale
+        val is24Hour = DateFormat.is24HourFormat(context)
         routines.sortedWith(compareBy({ it.hour }, { it.minute })).forEach { routine ->
             Card(onClick = { editingId = routine.id }, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(routine.stationName, style = MaterialTheme.typography.titleMedium)
-                    Text(LocalTime.of(routine.hour, routine.minute).format(DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)))
-                    val locale = LocalLocale.current.platformLocale
+                    Text(formatRoutineTime(routine.hour, routine.minute, is24Hour, locale))
                     Text(routine.days.sorted().joinToString(", ") { it.getDisplayName(TextStyle.SHORT, locale) })
-                    if (routine.wakeUp) Text("Wake-up")
+                    if (routine.wakeUp) Text(stringResource(R.string.routines_wake_up_badge))
                 }
             }
         }
-        if (stations.isEmpty()) Text("Favorite or play a station to add it to a routine.")
-        Button(onClick = { editingId = NEW_ROUTINE }, enabled = stations.isNotEmpty()) { Text("Add routine") }
+        if (stations.isEmpty()) Text(stringResource(R.string.routines_empty_stations))
+        Button(onClick = { editingId = NEW_ROUTINE }, enabled = stations.isNotEmpty()) {
+            Text(stringResource(R.string.routines_add))
+        }
     }
     editingId?.let { id ->
         val existing = routines.firstOrNull { it.id == id }
@@ -127,22 +132,27 @@ private fun RoutineEditor(
     onSave: (ListeningRoutine) -> Unit,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
     var stationId by rememberSaveable { mutableStateOf(existing?.stationId ?: stations.firstOrNull()?.id) }
     var daysMask by rememberSaveable { mutableIntStateOf(existing?.days?.sumOf { 1 shl it.ordinal } ?: 0) }
     var wakeUp by rememberSaveable { mutableStateOf(existing?.wakeUp ?: false) }
-    val time = rememberTimePickerState(existing?.hour ?: 7, existing?.minute ?: 0)
+    val time = rememberTimePickerState(
+        initialHour = existing?.hour ?: 7,
+        initialMinute = existing?.minute ?: 0,
+        is24Hour = DateFormat.is24HourFormat(context),
+    )
     val choices = (stations + listOfNotNull(existing?.station)).distinctBy { it.id }
     val station = choices.firstOrNull { it.id == stationId }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Add routine" else "Edit routine") },
+        title = { Text(stringResource(if (existing == null) R.string.routines_add else R.string.routines_edit)) },
         text = {
             Column(
                 Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TimeInput(state = time)
-                Text("Days")
+                Text(stringResource(R.string.routines_days))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DayOfWeek.entries.forEach { day ->
                         val bit = 1 shl day.ordinal
@@ -153,11 +163,18 @@ private fun RoutineEditor(
                         )
                     }
                 }
+                if (daysMask == 0) {
+                    Text(
+                        stringResource(R.string.routines_days_required_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = wakeUp, onCheckedChange = { wakeUp = it })
-                    Text("Wake-up routine")
+                    Text(stringResource(R.string.routines_wake_up_option))
                 }
-                Text("Station")
+                Text(stringResource(R.string.routines_station))
                 choices.forEach { candidate ->
                     FilterChip(
                         selected = stationId == candidate.id,
@@ -181,12 +198,12 @@ private fun RoutineEditor(
                         wakeUp = wakeUp,
                     ))
                 },
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.action_save)) }
         },
         dismissButton = {
             Row {
-                if (existing != null) TextButton(onClick = onDelete) { Text("Delete") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (existing != null) TextButton(onClick = onDelete) { Text(stringResource(R.string.action_delete)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },
     )

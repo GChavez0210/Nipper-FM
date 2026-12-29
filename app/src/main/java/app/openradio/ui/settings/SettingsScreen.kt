@@ -61,14 +61,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.openradio.R
 import app.openradio.domain.BackupPayload
 import app.openradio.domain.BackupPreviewSummary
 import app.openradio.domain.BufferProfile
@@ -82,6 +87,10 @@ import app.openradio.domain.MonthlyUsage
 import app.openradio.domain.Station
 import app.openradio.domain.WheelStart
 import app.openradio.ui.AppViewModel
+import app.openradio.ui.labelRes
+import app.openradio.ui.localizedAppearanceSummary
+import app.openradio.ui.localizedHourlyDataUsage
+import app.openradio.ui.subtitleRes
 import app.openradio.ui.components.NeuDropdownSelector
 import app.openradio.ui.components.NeuMenuOption
 import app.openradio.ui.components.NipperSubTopBar
@@ -99,13 +108,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class SettingsSection(val title: String) {
-    Appearance("Appearance"),
-    Playback("Playback & Audio"),
-    Favorites("Favorites & Start Screen"),
-    AndroidAuto("Android Auto"),
-    Routines("Scheduled Listening"),
-    BackupDiagnostics("Backup & Diagnostics"),
+private enum class SettingsSection(@param:StringRes val topBarTitleRes: Int) {
+    Appearance(R.string.settings_section_appearance),
+    Playback(R.string.settings_section_playback),
+    Favorites(R.string.settings_section_favorites_topbar),
+    AndroidAuto(R.string.settings_section_android_auto),
+    Routines(R.string.settings_section_routines),
+    BackupDiagnostics(R.string.settings_section_backup_topbar),
 }
 
 @Composable
@@ -135,7 +144,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
                         } ?: error("Cannot open output stream")
                     }.isSuccess
                 }
-                vm.showMessage(if (ok) "Backup exported." else "Failed to export backup.")
+                vm.showMessage(if (ok) R.string.msg_backup_exported else R.string.msg_backup_export_failed)
             }
         }
     }
@@ -157,7 +166,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
                         } ?: error("Cannot open output stream")
                     }.isSuccess
                 }
-                vm.showMessage(if (ok) "Error log exported." else "Failed to export error log.")
+                vm.showMessage(if (ok) R.string.msg_error_log_exported else R.string.msg_error_log_export_failed)
             }
         }
     }
@@ -176,7 +185,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
                 if (parsed != null) {
                     pendingRestore = parsed
                 } else {
-                    vm.showMessage("Invalid backup file.")
+                    vm.showMessage(R.string.msg_backup_invalid)
                 }
             }
         }
@@ -188,7 +197,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
 
     Column(Modifier.fillMaxSize()) {
         NipperSubTopBar(
-            title = activeSection?.title ?: "Settings",
+            title = stringResource(activeSection?.topBarTitleRes ?: R.string.action_settings),
             onBack = {
                 if (activeSection != null) activeSection = null else onBack()
             },
@@ -204,57 +213,74 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
                 when (activeSection) {
                     null -> {
                         val wheelLabel = when (val w = carPrefs.wheelStart) {
-                            WheelStart.LastStation -> "Last station"
-                            WheelStart.Presets -> "Presets"
-                            WheelStart.AllFavorites -> "All favorites"
+                            WheelStart.LastStation -> stringResource(R.string.settings_auto_last_station)
+                            WheelStart.Presets -> stringResource(R.string.settings_auto_presets)
+                            WheelStart.AllFavorites -> stringResource(R.string.settings_auto_all_favorites)
                             is WheelStart.Collection -> w.name
                         }
+                        val themeLabel = stringResource(prefs.themeMode.labelRes())
+                        val darkStyleLabel = stringResource(prefs.darkStyle.labelRes())
+                        val accentLabel = stringResource(prefs.accent.labelRes())
                         val appearanceSubtitle = if (prefs.themeMode == ThemeMode.Light) {
-                            "${prefs.themeMode.label} · ${prefs.accent.label}"
+                            "$themeLabel · $accentLabel"
                         } else {
-                            "${prefs.themeMode.label} · ${prefs.darkStyle.label} · ${prefs.accent.label}"
+                            "$themeLabel · $darkStyleLabel · $accentLabel"
                         }
                         Spacer(Modifier.height(6.dp))
                         SettingsHubRow(
                             icon = Icons.Filled.Palette,
-                            title = "Appearance",
+                            title = stringResource(R.string.settings_section_appearance),
                             subtitle = appearanceSubtitle,
                             onClick = { activeSection = SettingsSection.Appearance },
                         )
                         SettingsHubRow(
                             icon = Icons.Filled.GraphicEq,
-                            title = "Playback & Audio",
-                            subtitle = "${playbackPrefs.bufferProfile.label} · EQ: ${playbackPrefs.eqPreset.label}",
+                            title = stringResource(R.string.settings_section_playback),
+                            subtitle = stringResource(
+                                R.string.settings_hub_playback_subtitle,
+                                stringResource(playbackPrefs.bufferProfile.labelRes()),
+                                stringResource(playbackPrefs.eqPreset.labelRes()),
+                            ),
                             onClick = { activeSection = SettingsSection.Playback },
                         )
                         SettingsHubRow(
                             icon = Icons.Filled.Favorite,
-                            title = "Favorites & Start Screen",
-                            subtitle = "Opens on ${favoritesPrefs.startTab.label} · Sort: ${favoritesPrefs.sort.label}",
+                            title = stringResource(R.string.settings_section_favorites),
+                            subtitle = stringResource(
+                                R.string.settings_hub_favorites_subtitle,
+                                stringResource(favoritesPrefs.startTab.labelRes()),
+                                stringResource(favoritesPrefs.sort.labelRes()),
+                            ),
                             onClick = { activeSection = SettingsSection.Favorites },
                         )
                         SettingsHubRow(
                             icon = Icons.Filled.DirectionsCar,
-                            title = "Android Auto",
-                            subtitle = "${if (carPrefs.tiles) "Grid tiles" else "List rows"} · Play starts $wheelLabel",
+                            title = stringResource(R.string.settings_section_android_auto),
+                            subtitle = stringResource(
+                                R.string.settings_hub_auto_subtitle,
+                                stringResource(
+                                    if (carPrefs.tiles) R.string.settings_hub_auto_tiles else R.string.settings_hub_auto_list,
+                                ),
+                                wheelLabel,
+                            ),
                             onClick = { activeSection = SettingsSection.AndroidAuto },
                         )
                         SettingsHubRow(
                             icon = Icons.Filled.Alarm,
-                            title = "Scheduled Listening",
-                            subtitle = "Wake-up alarms & recurring station routines",
+                            title = stringResource(R.string.settings_section_routines),
+                            subtitle = stringResource(R.string.settings_hub_routines_subtitle),
                             onClick = { activeSection = SettingsSection.Routines },
                         )
                         SettingsHubRow(
                             icon = Icons.Filled.Backup,
-                            title = "Backup & Diagnostics",
-                            subtitle = "JSON backup & error logs",
+                            title = stringResource(R.string.settings_section_backup),
+                            subtitle = stringResource(R.string.settings_hub_backup_subtitle),
                             onClick = { activeSection = SettingsSection.BackupDiagnostics },
                         )
                         SettingsHubRow(
                             icon = Icons.Filled.Info,
-                            title = "About Nipper FM",
-                            subtitle = "Version, credits & open source",
+                            title = stringResource(R.string.settings_about_title),
+                            subtitle = stringResource(R.string.settings_about_subtitle),
                             onClick = onOpenAbout,
                             showDivider = false,
                         )
@@ -292,8 +318,10 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit
     }
 
     pendingRestore?.let { (payload, summary) ->
+        val resources = LocalResources.current
         RestorePreviewDialog(
             summary = summary,
+            appearanceSummary = localizedAppearanceSummary(resources, payload.toAppearancePrefs()),
             onMerge = {
                 vm.applyBackup(payload, replace = false)
                 pendingRestore = null
@@ -365,7 +393,7 @@ private fun AppearanceSettingsPage(vm: AppViewModel) {
     val prefs by vm.appearance.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
 
-    Section("Preview")
+    Section(stringResource(R.string.settings_appearance_preview))
     Column(
         Modifier
             .fillMaxWidth()
@@ -391,7 +419,7 @@ private fun AppearanceSettingsPage(vm: AppViewModel) {
         WaveformArt(Modifier.fillMaxWidth())
     }
 
-    Section("Theme")
+    Section(stringResource(R.string.settings_appearance_theme))
     Row(
         Modifier
             .fillMaxWidth()
@@ -422,7 +450,7 @@ private fun AppearanceSettingsPage(vm: AppViewModel) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    mode.label,
+                    stringResource(mode.labelRes()),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -431,7 +459,7 @@ private fun AppearanceSettingsPage(vm: AppViewModel) {
         }
     }
 
-    Section("Dark surface")
+    Section(stringResource(R.string.settings_appearance_dark_surface))
     Column(
         Modifier
             .selectableGroup()
@@ -463,12 +491,12 @@ private fun AppearanceSettingsPage(vm: AppViewModel) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(
-                        style.label,
+                        stringResource(style.labelRes()),
                         style = MaterialTheme.typography.titleMedium,
                         color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        style.subtitle,
+                        stringResource(style.subtitleRes()),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -477,7 +505,7 @@ private fun AppearanceSettingsPage(vm: AppViewModel) {
         }
     }
 
-    Section("Accent color")
+    Section(stringResource(R.string.settings_appearance_accent_color))
     Column(
         Modifier
             .fillMaxWidth()
@@ -515,7 +543,7 @@ private fun BackupDiagnosticsPage(
     onExportErrorLog: () -> Unit,
     onClearErrorLog: () -> Unit,
 ) {
-    Section("Backup & Restore")
+    Section(stringResource(R.string.settings_backup_restore))
     Column(
         Modifier
             .fillMaxWidth()
@@ -525,7 +553,7 @@ private fun BackupDiagnosticsPage(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            "Save or restore favorites, collections, car presets, custom streams, and appearance.",
+            stringResource(R.string.settings_backup_restore_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -539,7 +567,7 @@ private fun BackupDiagnosticsPage(
             ) {
                 Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Export")
+                Text(stringResource(R.string.settings_backup_export))
             }
             OutlinedButton(
                 onClick = onImportBackup,
@@ -547,12 +575,12 @@ private fun BackupDiagnosticsPage(
             ) {
                 Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Restore")
+                Text(stringResource(R.string.settings_backup_restore_action))
             }
         }
     }
 
-    Section("Diagnostics")
+    Section(stringResource(R.string.settings_diagnostics))
     Column(
         Modifier
             .fillMaxWidth()
@@ -561,10 +589,11 @@ private fun BackupDiagnosticsPage(
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val entriesSuffix = errorLogCount?.let { count ->
+            " " + pluralStringResource(R.plurals.settings_diagnostics_entries, count, count)
+        }.orEmpty()
         Text(
-            "Playback errors, retries and feed failovers are kept on this device only. " +
-                "Export the log to share it when reporting a problem." +
-                (errorLogCount?.let { " $it entries." } ?: ""),
+            stringResource(R.string.settings_diagnostics_note) + entriesSuffix,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -579,14 +608,14 @@ private fun BackupDiagnosticsPage(
             ) {
                 Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Export log")
+                Text(stringResource(R.string.settings_diagnostics_export_log))
             }
             OutlinedButton(
                 onClick = onClearErrorLog,
                 enabled = errorLogCount != 0,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Clear")
+                Text(stringResource(R.string.settings_diagnostics_clear))
             }
         }
     }
@@ -599,7 +628,8 @@ private fun PlaybackAudioSettings(vm: AppViewModel) {
     val resumePreference = remember(vm) { vm.resumeHeadset }
     val resumeHeadset by resumePreference.collectAsState(initial = false)
 
-    Section("Sound & Equalizer")
+    val resources = LocalResources.current
+    Section(stringResource(R.string.settings_sound_and_eq))
     Column(
         Modifier
             .fillMaxWidth()
@@ -610,11 +640,11 @@ private fun PlaybackAudioSettings(vm: AppViewModel) {
     ) {
         EqualizerPresetPicker(prefs.eqPreset, vm::setEqPreset)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        PlaybackSwitch("Spatial audio", prefs.spatialAudio, vm::setSpatialAudio)
-        PlaybackSwitch("Loudness normalization", prefs.loudnessNorm, vm::setLoudnessNorm)
+        PlaybackSwitch(stringResource(R.string.settings_spatial_audio), prefs.spatialAudio, vm::setSpatialAudio)
+        PlaybackSwitch(stringResource(R.string.settings_loudness_norm), prefs.loudnessNorm, vm::setLoudnessNorm)
     }
 
-    Section("Streaming & Behavior")
+    Section(stringResource(R.string.settings_streaming_behavior))
     Column(
         Modifier
             .fillMaxWidth()
@@ -623,32 +653,34 @@ private fun PlaybackAudioSettings(vm: AppViewModel) {
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PlaybackSwitch("Wi-Fi only", prefs.wifiOnly, vm::setWifiOnly)
-        PlaybackSwitch("Resume when headphones reconnect", resumeHeadset, vm::setResumeHeadset)
+        PlaybackSwitch(stringResource(R.string.playback_status_wifi_only), prefs.wifiOnly, vm::setWifiOnly)
+        PlaybackSwitch(stringResource(R.string.settings_resume_headset), resumeHeadset, vm::setResumeHeadset)
         Text(
-            "Resumes after an audio device disconnects.",
+            stringResource(R.string.settings_resume_headset_sub),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        PlaybackSwitch("Look up album artwork", prefs.trackArtwork, vm::setTrackArtwork)
+        PlaybackSwitch(stringResource(R.string.settings_track_artwork), prefs.trackArtwork, vm::setTrackArtwork)
         Text(
-            "When a station names the song, Nipper FM searches the iTunes catalog for its cover. Only the artist and title are sent.",
+            stringResource(R.string.settings_track_artwork_sub),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        Text("Buffer profile", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.settings_buffer_profile), style = MaterialTheme.typography.titleMedium)
         NeuDropdownSelector(
-            label = "${prefs.bufferProfile.label} · ${prefs.bufferProfile.subtitle}",
+            label = "${stringResource(prefs.bufferProfile.labelRes())} · ${stringResource(prefs.bufferProfile.subtitleRes())}",
             active = true,
-            options = BufferProfile.entries.map { NeuMenuOption(it.label, it, it.subtitle) },
+            options = BufferProfile.entries.map {
+                NeuMenuOption(resources.getString(it.labelRes()), it, resources.getString(it.subtitleRes()))
+            },
             modifier = Modifier.fillMaxWidth(),
             fillAnchor = true,
             onSelect = vm::setBufferProfile,
         )
     }
 
-    Section("Data Usage")
+    Section(stringResource(R.string.settings_data_usage))
     Column(
         Modifier
             .fillMaxWidth()
@@ -665,6 +697,7 @@ private fun PlaybackAudioSettings(vm: AppViewModel) {
 @Composable
 private fun FavoritesSettings(vm: AppViewModel) {
     val prefs by vm.favoritesPrefs.collectAsState()
+    val resources = LocalResources.current
 
     Spacer(Modifier.height(10.dp))
     Column(
@@ -675,45 +708,44 @@ private fun FavoritesSettings(vm: AppViewModel) {
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Open the app on", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.settings_open_app_on), style = MaterialTheme.typography.titleMedium)
         NeuDropdownSelector(
-            label = prefs.startTab.label,
+            label = stringResource(prefs.startTab.labelRes()),
             active = true,
-            options = StartTab.entries.map { NeuMenuOption(it.label, it) },
+            options = StartTab.entries.map { NeuMenuOption(resources.getString(it.labelRes()), it) },
             modifier = Modifier.fillMaxWidth(),
             fillAnchor = true,
             onSelect = vm::setStartTab,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        Text("Sort favorites by", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.settings_sort_favorites_by), style = MaterialTheme.typography.titleMedium)
         NeuDropdownSelector(
-            label = prefs.sort.label,
+            label = stringResource(prefs.sort.labelRes()),
             active = true,
-            options = FavoriteSort.entries.map { NeuMenuOption(it.label, it) },
+            options = FavoriteSort.entries.map { NeuMenuOption(resources.getString(it.labelRes()), it) },
             modifier = Modifier.fillMaxWidth(),
             fillAnchor = true,
             onSelect = vm::setFavoriteSort,
         )
         Text(
-            "Saved across restarts. Android Auto lists favorites and Collections in this order, and next " +
-                "and previous follow it. For your own order, use the reorder button on the Favorites screen.",
+            stringResource(R.string.settings_sort_favorites_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        Text("Layout", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.settings_favorites_layout), style = MaterialTheme.typography.titleMedium)
         NeuDropdownSelector(
-            label = prefs.layout.label,
+            label = stringResource(prefs.layout.labelRes()),
             active = true,
-            options = FavoritesLayout.entries.map { NeuMenuOption(it.label, it) },
+            options = FavoritesLayout.entries.map { NeuMenuOption(resources.getString(it.labelRes()), it) },
             modifier = Modifier.fillMaxWidth(),
             fillAnchor = true,
             onSelect = vm::setFavoritesLayout,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        PlaybackSwitch("Show Recently Played", prefs.showRecents, vm::setShowRecents)
+        PlaybackSwitch(stringResource(R.string.settings_show_recents), prefs.showRecents, vm::setShowRecents)
         Text(
-            "The Recently Played list and recent stations in Quick Play on the Favorites screen.",
+            stringResource(R.string.settings_show_recents_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -725,22 +757,25 @@ private fun FavoritesSettings(vm: AppViewModel) {
 private fun AndroidAutoSettings(vm: AppViewModel) {
     val prefs by vm.carPrefs.collectAsState()
     val favorites by vm.favorites.collectAsState()
+    val resources = LocalResources.current
     val collections = remember(favorites) { CarPlaylists.collectionNames(favorites) }
+    val lastStationLabel = stringResource(R.string.settings_auto_last_station)
     val options = buildList<NeuMenuOption<WheelStart>> {
-        add(NeuMenuOption("Last station", WheelStart.LastStation, "Resume what you played last"))
-        add(NeuMenuOption("Presets", WheelStart.Presets, "Your Android Auto presets"))
-        add(NeuMenuOption("All favorites", WheelStart.AllFavorites, null))
-        collections.forEach { add(NeuMenuOption(it, WheelStart.Collection(it), "Collection")) }
+        add(NeuMenuOption(lastStationLabel, WheelStart.LastStation, resources.getString(R.string.settings_auto_last_station_sub)))
+        add(NeuMenuOption(resources.getString(R.string.settings_auto_presets), WheelStart.Presets, resources.getString(R.string.settings_auto_presets_sub)))
+        add(NeuMenuOption(resources.getString(R.string.settings_auto_all_favorites), WheelStart.AllFavorites, null))
+        val collectionSub = resources.getString(R.string.settings_auto_collection)
+        collections.forEach { add(NeuMenuOption(it, WheelStart.Collection(it), collectionSub)) }
         val selected = prefs.wheelStart
         if (selected is WheelStart.Collection && collections.none { it.equals(selected.name, ignoreCase = true) }) {
-            add(NeuMenuOption(selected.name, selected, "Empty collection"))
+            add(NeuMenuOption(selected.name, selected, resources.getString(R.string.settings_auto_empty_collection)))
         }
     }
     val selectedLabel = options.firstOrNull { opt ->
         val a = opt.value
         val b = prefs.wheelStart
         a == b || (a is WheelStart.Collection && b is WheelStart.Collection && a.name.equals(b.name, ignoreCase = true))
-    }?.label ?: "Last station"
+    }?.label ?: lastStationLabel
 
     Spacer(Modifier.height(10.dp))
     Column(
@@ -751,22 +786,21 @@ private fun AndroidAutoSettings(vm: AppViewModel) {
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PlaybackSwitch("Show presets as tiles", prefs.tiles, vm::setCarTiles)
+        PlaybackSwitch(stringResource(R.string.settings_auto_show_tiles), prefs.tiles, vm::setCarTiles)
         Text(
-            "Presets and playlists appear as a grid of station logos instead of rows.",
+            stringResource(R.string.settings_auto_show_tiles_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        PlaybackSwitch("Skip unavailable stations", prefs.autoSkipBroken, vm::setCarAutoSkipBroken)
+        PlaybackSwitch(stringResource(R.string.settings_auto_skip_unavailable), prefs.autoSkipBroken, vm::setCarAutoSkipBroken)
         Text(
-            "If a station fails to load in Android Auto, skip to the next one in the list or return " +
-                "to what was playing before.",
+            stringResource(R.string.settings_auto_skip_unavailable_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        Text("Steering wheel Play starts", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.settings_auto_wheel_start), style = MaterialTheme.typography.titleMedium)
         NeuDropdownSelector(
             label = selectedLabel,
             active = true,
@@ -776,9 +810,7 @@ private fun AndroidAutoSettings(vm: AppViewModel) {
             onSelect = vm::setWheelStart,
         )
         Text(
-            "Also applies to Bluetooth play buttons and \"Play Nipper FM\". Next and previous move " +
-                "through the chosen playlist, and start it when nothing is playing, for steering " +
-                "wheels without a Play button. Collections appear under Library in the car.",
+            stringResource(R.string.settings_auto_wheel_start_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -790,18 +822,22 @@ private fun AndroidAutoSettings(vm: AppViewModel) {
 @Composable
 private fun DataUsageSummary(vm: AppViewModel) {
     val months by vm.dataUsage.collectAsState()
+    val resources = LocalResources.current
     val thisKey = remember { DataUsageMath.monthKey(System.currentTimeMillis()) }
     val current = months.firstOrNull { it.month == thisKey } ?: MonthlyUsage(thisKey, 0, 0)
     val last = months.firstOrNull { it.month == DataUsageMath.previousMonth(thisKey) }
-    UsageLine("This month", current)
+    val hourlyEstimate = localizedHourlyDataUsage(resources, 128) ?: DataUsageEstimator.formatHourly(128).orEmpty()
+    UsageLine(stringResource(R.string.settings_usage_this_month), current)
     Text(
-        "${DataUsageEstimator.formatHourly(128)} at 128 kbps on mobile data.",
+        stringResource(R.string.settings_usage_rate_note, hourlyEstimate),
         style = MaterialTheme.typography.bodySmall.tabular(),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (last != null) UsageLine("Last month", last)
+    if (last != null) UsageLine(stringResource(R.string.settings_usage_last_month), last)
     if (months.isNotEmpty()) {
-        TextButton(onClick = vm::resetDataUsage, contentPadding = PaddingValues(0.dp)) { Text("Reset counters") }
+        TextButton(onClick = vm::resetDataUsage, contentPadding = PaddingValues(0.dp)) {
+            Text(stringResource(R.string.settings_usage_reset_counters))
+        }
     }
 }
 
@@ -810,7 +846,11 @@ private fun UsageLine(label: String, usage: MonthlyUsage) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
         Text(
-            "Mobile ${DataUsageMath.format(usage.mobileBytes)} · Wi-Fi ${DataUsageMath.format(usage.wifiBytes)}",
+            stringResource(
+                R.string.settings_usage_mobile_wifi,
+                DataUsageMath.format(usage.mobileBytes),
+                DataUsageMath.format(usage.wifiBytes),
+            ),
             style = MaterialTheme.typography.bodyMedium.tabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -833,38 +873,39 @@ private fun PlaybackSwitch(label: String, checked: Boolean, onCheckedChange: (Bo
 @Composable
 private fun RestorePreviewDialog(
     summary: BackupPreviewSummary,
+    appearanceSummary: String,
     onMerge: () -> Unit,
     onReplace: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Restore backup preview") },
+        title = { Text(stringResource(R.string.settings_restore_preview_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Choose how to restore these items.",
+                    stringResource(R.string.settings_restore_preview_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                PreviewRow("Favorites", "${summary.favoriteCount}")
-                PreviewRow("Collections", "${summary.groupCount}")
-                PreviewRow("Car Presets", "${summary.presetCount}")
-                PreviewRow("Custom Streams", "${summary.customStreamCount}")
+                PreviewRow(stringResource(R.string.nav_favorites), "${summary.favoriteCount}")
+                PreviewRow(stringResource(R.string.settings_restore_row_collections), "${summary.groupCount}")
+                PreviewRow(stringResource(R.string.settings_restore_row_car_presets), "${summary.presetCount}")
+                PreviewRow(stringResource(R.string.settings_restore_row_custom_streams), "${summary.customStreamCount}")
                 if (summary.customLogoCount > 0) {
-                    PreviewRow("Custom Logos", "${summary.customLogoCount}")
+                    PreviewRow(stringResource(R.string.settings_restore_row_custom_logos), "${summary.customLogoCount}")
                 }
-                PreviewRow("Appearance", summary.appearanceSummary)
+                PreviewRow(stringResource(R.string.settings_section_appearance), appearanceSummary)
             }
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onReplace) { Text("Replace") }
-                FilledTonalButton(onClick = onMerge) { Text("Merge") }
+                OutlinedButton(onClick = onReplace) { Text(stringResource(R.string.settings_restore_replace)) }
+                FilledTonalButton(onClick = onMerge) { Text(stringResource(R.string.settings_restore_merge)) }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
@@ -876,7 +917,12 @@ private fun PreviewRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.SemiBold)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium.tabular(),
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 12.dp),
+        )
     }
 }
 
@@ -897,12 +943,14 @@ private fun Swatch(accent: Accent, selected: Boolean, onClick: () -> Unit) {
     val swatchArgb = if (isDark || isLightGraphite) accent.dark else accent.light
     val fill = Color(swatchArgb)
     val checkColor = if (isLightGraphite) Color(accent.light) else Color(ColorMath.onColor(swatchArgb))
+    val accentLabel = stringResource(accent.labelRes())
+    val accentDesc = if (selected) stringResource(R.string.settings_accent_selected_desc, accentLabel) else accentLabel
     Column(
         Modifier
             .clip(RoundedCornerShape(16.dp))
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 4.dp)
-            .semantics { contentDescription = accent.label + if (selected) ", selected" else "" },
+            .semantics { contentDescription = accentDesc },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -936,7 +984,7 @@ private fun Swatch(accent: Accent, selected: Boolean, onClick: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            accent.label,
+            accentLabel,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
