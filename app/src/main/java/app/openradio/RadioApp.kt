@@ -1,6 +1,7 @@
 package app.openradio
 
 import android.app.Application
+import android.content.res.Configuration
 import androidx.room.Room
 import app.openradio.data.CarBrowseCache
 import app.openradio.data.CountryLocator
@@ -23,7 +24,14 @@ import app.openradio.data.remote.TrackArtworkClient
 import app.openradio.playback.CastPlatform
 import app.openradio.playback.PlaybackConnection
 import app.openradio.playback.SleepSoundConnection
+import app.openradio.playback.syncExistingNotificationChannels
+import app.openradio.tile.LastStationTileService
+import app.openradio.widget.RadioWidgetProvider
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 /** Hand-rolled constructor injection: one container, created with the process. */
@@ -74,10 +82,35 @@ class RadioApp : Application() {
     lateinit var container: AppContainer
         private set
 
+    private lateinit var localeChanges: LocaleChangeDetector
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     override fun onCreate() {
         super.onCreate()
         CastPlatform.initializeApp(this)
         container = AppContainer(this)
+        localeChanges = LocaleChangeDetector(resources.configuration)
+        // The language can change while the app is not running, so catch up on every start.
+        syncExistingNotificationChannels(this)
+        RadioWidgetProvider.updateAllWidgets(this)
+        refreshRecentShortcut()
         runCatching { PodcastDirectoryRefreshWorker.scheduleDaily(this) }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Content providers start before onCreate, so a change can arrive before setup is done.
+        if (!::localeChanges.isInitialized || !localeChanges.hasChanged(newConfig)) return
+        syncExistingNotificationChannels(this)
+        RadioWidgetProvider.updateAllWidgets(this)
+        LastStationTileService.requestUpdate(this)
+        refreshRecentShortcut()
+    }
+
+    private fun refreshRecentShortcut() {
+        appScope.launch {
+            val recent = runCatching { container.stations.recentsNow().firstOrNull() }.getOrNull() ?: return@launch
+            ShortcutPublisher.refreshRecent(this@RadioApp, recent)
+        }
     }
 }

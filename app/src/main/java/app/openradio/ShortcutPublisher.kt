@@ -14,7 +14,13 @@ import app.openradio.domain.Station
  * newest recent, so the shortcut stays correct even if an update is missed.
  */
 object ShortcutPublisher {
-    private const val ID = "play_recent_dynamic"
+    internal const val ID = "play_recent_dynamic"
+
+    internal fun shortLabel(context: Context, station: Station): String =
+        station.name.take(SHORT_LABEL_MAX).ifBlank { context.getString(R.string.shortcut_station_fallback) }
+
+    internal fun longLabel(context: Context, station: Station): String =
+        context.getString(R.string.shortcut_play_station, station.name).take(LONG_LABEL_MAX)
 
     fun pinStation(context: Context, station: Station): Boolean = runCatching {
         val intent = Intent(context, MainActivity::class.java)
@@ -22,8 +28,8 @@ object ShortcutPublisher {
             .setData(Uri.Builder().scheme("nipperfm").authority("station").appendPath(station.id).build())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val shortcut = ShortcutInfoCompat.Builder(context, "station:${station.id}")
-            .setShortLabel(station.name.take(SHORT_LABEL_MAX).ifBlank { "Station" })
-            .setLongLabel("Play ${station.name}".take(LONG_LABEL_MAX))
+            .setShortLabel(shortLabel(context, station))
+            .setLongLabel(longLabel(context, station))
             .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
             .setIntent(intent)
             .build()
@@ -31,18 +37,27 @@ object ShortcutPublisher {
     }.getOrDefault(false)
 
     fun reportPlayed(context: Context, station: Station) {
-        runCatching {
-            val intent = Intent(context, MainActivity::class.java)
-                .setAction(MainActivity.ACTION_PLAY_LAST_STATION)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            val shortcut = ShortcutInfoCompat.Builder(context, ID)
-                .setShortLabel(station.name.take(SHORT_LABEL_MAX))
-                .setLongLabel("Play ${station.name}".take(LONG_LABEL_MAX))
-                .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
-                .setIntent(intent)
-                .build()
-            ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
-        }
+        runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, recentShortcut(context, station)) }
+    }
+
+    /**
+     * Rewrites the recent-station shortcut in the current language. Unlike [reportPlayed] this
+     * neither creates the shortcut nor counts as a use of it in the launcher's ranking.
+     */
+    fun refreshRecent(context: Context, station: Station) {
+        runCatching { ShortcutManagerCompat.updateShortcuts(context, listOf(recentShortcut(context, station))) }
+    }
+
+    private fun recentShortcut(context: Context, station: Station): ShortcutInfoCompat {
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_PLAY_LAST_STATION)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return ShortcutInfoCompat.Builder(context, ID)
+            .setShortLabel(shortLabel(context, station))
+            .setLongLabel(longLabel(context, station))
+            .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
+            .setIntent(intent)
+            .build()
     }
 
     private const val SHORT_LABEL_MAX = 25

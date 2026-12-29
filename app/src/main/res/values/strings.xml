@@ -658,4 +658,80 @@
     <string name="routines_days_required_hint">Select at least one day to save.</string>
     <string name="routines_wake_up_option">Wake-up routine</string>
     <string name="routines_station">Station</string>
+
+    <!-- Cast route button accessibility (overrides media3-cast English-only strings) -->
+    <string name="media_route_button_connected">Cast. Connected</string>
+    <string name="media_route_button_connecting">Cast. Connecting</string>
+    <string name="media_route_button_disconnected">Cast. Disconnected</string>
+
+    <!-- Audio output routes -->
+    <string name="audio_route_usb">USB audio</string>
+    <string name="audio_route_headphones">Headphones</string>
+    <string name="audio_route_phone_speaker">Phone speaker</string>
+
+    <!-- Playback fallbacks & shortcuts -->
+    <string name="playback_error_episode_generic">This episode can\'t be played right now.</string>
+    <string name="playback_error_station_generic">This station can\'t be played right now.</string>
+    <string name="msg_station_unavailable">Station unavailable.</string>
+    <string name="shortcut_station_fallback">Station</string>
+    <string name="shortcut_play_station">Play %1$s</string>
+
+    <!-- Notification channels, routine notifications & media controls -->
+    <string name="notification_channel_sleep_timer_setup">Sleep timer setup</string>
+    <string name="notification_open_sleep_timer_setup">Open sleep timer setup</string>
+    <string name="notification_channel_listening_routines">Scheduled listening</string>
+    <string name="routine_notification_alarm_title">Radio wake-up alarm</string>
+    <string name="routine_notification_could_not_play">Could not play %1$s</string>
+    <string name="action_stop">Stop</string>
+    <string name="media_action_add_favorite">Add to favorites</string>
+    <string name="media_action_sleep_after_track">Sleep after this track. Open sleep timer setup</string>
+    <string name="media_action_sleep_timer_on">Sleep timer on. Open setup</string>
+    <string name="media_action_sleep_timer_off">Sleep timer off. Open setup</string>
+
+    <!-- Android Auto actions, notices & browse labels -->
+    <string name="car_action_speed">Speed %1$s</string>
+    <string name="car_action_rewind_30s">Rewind 30s</string>
+    <string name="car_action_go_live">Go live</string>
+    <string name="car_action_surprise_me">Surprise me</string>
+    <string name="car_error_station_unavailable">Station unavailable</string>
+    <string name="car_error_no_internet">No internet connection</string>
+    <string name="car_previous_station_fallback">previous station</string>
+    <string name="car_this_station_fallback">this station</string>
+    <string name="car_notice_skipped_unavailable">Skipped %1$s — unavailable</string>
+    <string name="car_notice_back_to_working">Station unavailable — back to %1$s</string>
+    <string name="car_notice_could_not_play_pick_another">Couldn\'t play %1$s. Tap Next or Previous, or pick another station.</string>
+    <string name="car_notice_could_not_play_next_prev">Couldn\'t play %1$s. Tap Next or Previous for another station.</string>
+    <string name="car_notice_no_internet_retry">No internet connection. Tap Play to retry once online.</string>
+    <string name="car_tab_home">Home</string>
+    <string name="car_tab_library">Library</string>
+    <string name="car_group_presets">Car Presets</string>
+    <string name="car_group_jump_back_in">Jump Back In</string>
+    <string name="car_group_collections">Collections</string>
+    <string name="car_group_top_shows">Top Shows</string>
+    <string name="car_group_browse_by_mood">Browse by Mood</string>
+    <string name="car_group_countries">Countries</string>
+    <string name="car_group_more">More</string>
+    <string name="car_group_stations">Stations</string>
+    <string name="car_folder_all_favorites">All Favorites</string>
+    <string name="car_folder_recents">Recents</string>
+    <string name="car_folder_all_genres">All Genres</string>
+    <string name="car_folder_all_countries">All Countries</string>
+    <string name="car_surprise_me_subtitle">Play a fresh station</string>
+    <string name="car_podcast_date_pattern">MMM d</string>
+    <string name="car_duration_hours_minutes">%1$dh %2$dm</string>
+    <string name="car_duration_minutes">%1$d min</string>
+    <plurals name="car_station_count">
+        <item quantity="one">%1$d station</item>
+        <item quantity="other">%1$d stations</item>
+    </plurals>
+
+    <!-- Widget & widget setup -->
+    <string name="widget_live_format">Live • %1$s</string>
+    <string name="widget_on_air">On Air</string>
+    <string name="widget_stream_unavailable">Stream unavailable</string>
+    <string name="widget_ready_to_play">Ready to play</string>
+    <string name="widget_setup_title">Widget presets</string>
+    <string name="widget_setup_subtitle">Choose up to three stations in the order they should appear.</string>
+    <string name="widget_setup_use_car_presets">Use car presets</string>
+    <string name="widget_setup_save_presets">Save presets</string>
 </resources>
