@@ -1,6 +1,7 @@
 package app.openradio.playback
 
 import android.net.Uri
+import android.content.res.Resources
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
@@ -37,6 +38,7 @@ import org.json.JSONObject
 @OptIn(UnstableApi::class)
 internal class RadioCastMediaItemConverter(
     private val delegate: MediaItemConverter = DefaultMediaItemConverter(),
+    private val resources: Resources? = null,
 ) : MediaItemConverter {
 
     /** Bounded in-memory cache of clean local MediaItems keyed by mediaId. */
@@ -58,7 +60,11 @@ internal class RadioCastMediaItemConverter(
         // so round-trips and local handback never leak a transient song title or cover art into
         // the MediaItem's static station identity.
         val canonicalItem = if (station != null) {
-            station.toMediaItem(playable = true, sourceFolder = MediaIds.sourceFolder(mediaItem.mediaId))
+            station.toMediaItem(
+                playable = true,
+                sourceFolder = MediaIds.sourceFolder(mediaItem.mediaId),
+                resources = resources,
+            )
         } else {
             mediaItem
         }
@@ -76,6 +82,8 @@ internal class RadioCastMediaItemConverter(
         val stationName = station?.name
             ?: mediaItem.mediaMetadata.station?.toString()
             ?: mediaItem.mediaMetadata.displayTitle?.toString()
+        // Track parsing must compare against the stored name; only the receiver shows a translation.
+        val shownName = station?.displayName(resources) ?: stationName
         val taggedTrack = (local.tag as? CastTrackMetadata)?.let { TrackInfo(it.title, it.artist) }
         val radioTrack = if (isRadio) {
             taggedTrack ?: TrackInfoParser.parse(
@@ -115,15 +123,15 @@ internal class RadioCastMediaItemConverter(
                 val hasArtist = !radioTrack.artist.isNullOrBlank()
                 castMetadataBuilder
                     .setTitle(radioTrack.title)
-                    .setArtist(if (hasArtist) radioTrack.artist else stationName)
-                    .setAlbumArtist(if (hasArtist) radioTrack.artist else stationName)
-                    .setAlbumTitle(if (hasArtist) stationName else null)
-                    .setSubtitle(listOfNotNull(radioTrack.artist, stationName).joinToString(" · "))
+                    .setArtist(if (hasArtist) radioTrack.artist else shownName)
+                    .setAlbumArtist(if (hasArtist) radioTrack.artist else shownName)
+                    .setAlbumTitle(if (hasArtist) shownName else null)
+                    .setSubtitle(listOfNotNull(radioTrack.artist, shownName).joinToString(" · "))
             } else {
-                val location = station?.location?.takeIf { it.isNotBlank() }
+                val location = station?.displayLocation(resources)?.takeIf { it.isNotBlank() }
                     ?: mediaItem.mediaMetadata.subtitle?.toString()?.takeIf { it.isNotBlank() }
                 castMetadataBuilder
-                    .setTitle(stationName)
+                    .setTitle(shownName)
                     .setArtist(location)
                     .setAlbumArtist(null)
                     .setAlbumTitle(null)
@@ -132,7 +140,7 @@ internal class RadioCastMediaItemConverter(
             castMetadataBuilder.setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)
         } else if (podcast != null) {
             castMetadataBuilder
-                .setTitle(podcast.title)
+                .setTitle(podcast.displayTitle(resources))
                 .setSubtitle(podcast.showTitle)
                 .setArtist(podcast.author ?: podcast.showTitle)
                 .setAlbumTitle(podcast.showTitle)

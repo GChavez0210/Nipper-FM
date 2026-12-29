@@ -18,6 +18,7 @@ import app.openradio.RadioApp
 import app.openradio.domain.PlaybackStatus
 import app.openradio.domain.Station
 import app.openradio.ui.formatWidgetSubtitle
+import app.openradio.ui.localizedStationName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -157,7 +158,7 @@ class RadioWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_root, openApp)
 
-            val title = station?.name ?: context.getString(R.string.app_name)
+            val title = station?.let { localizedStationName(context.resources, it) } ?: context.getString(R.string.app_name)
             val subtitle = formatWidgetSubtitle(context.resources, station, status, trackTitle)
             views.setTextViewText(R.id.widget_station_name, title)
             views.setTextViewText(R.id.widget_station_subtitle, subtitle)

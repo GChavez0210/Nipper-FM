@@ -734,4 +734,9 @@
     <string name="widget_setup_subtitle">Choose up to three stations in the order they should appear.</string>
     <string name="widget_setup_use_car_presets">Use car presets</string>
     <string name="widget_setup_save_presets">Save presets</string>
+
+    <!-- Custom streams & episode fallbacks -->
+    <string name="custom_stream_label">Custom Stream</string>
+    <string name="custom_stream_preview_name">Custom Stream Preview</string>
+    <string name="podcasts_untitled_episode">Untitled episode</string>
 </resources>

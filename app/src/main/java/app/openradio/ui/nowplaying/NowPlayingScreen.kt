@@ -143,9 +143,12 @@ import app.openradio.playback.SongRecognizerApp
 import app.openradio.ui.AppViewModel
 import app.openradio.ui.formatHistoryTimestamp
 import app.openradio.ui.localizedCastError
+import app.openradio.ui.localizedEpisodeTitle
 import app.openradio.ui.localizedFeedLabel
 import app.openradio.ui.localizedFeedQualityBadge
 import app.openradio.ui.localizedPlaybackError
+import app.openradio.ui.localizedStationLocation
+import app.openradio.ui.localizedStationName
 import app.openradio.ui.components.FavoriteButton
 import app.openradio.ui.components.LiveAudioVisualizerPanel
 import app.openradio.ui.components.NeuDropdownSelector
@@ -158,6 +161,7 @@ import app.openradio.ui.components.TrackCover
 import app.openradio.ui.podcasts.PodcastArtworkBox
 import app.openradio.ui.settings.EqualizerPresetPicker
 import app.openradio.ui.settings.SupporterBadge
+import app.openradio.ui.stationDisplayName
 import app.openradio.ui.theme.LocalNeumorphicStyle
 import app.openradio.ui.theme.neuInset
 import app.openradio.ui.theme.neuRaised
@@ -307,6 +311,7 @@ fun NowPlayingScreen(
         }
     }
 
+    val stationName = stationDisplayName(station)
     val bitrateDetail = remember(station.bitrate, station.codec) {
         buildList {
             if (station.bitrate > 0) add("${station.bitrate}K")
@@ -385,7 +390,7 @@ fun NowPlayingScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        station.name,
+                        stationName,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -480,17 +485,19 @@ fun NowPlayingScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (track == null) station.name else ui.trackSong ?: track,
+                        text = if (track == null) stationName else ui.trackSong ?: track,
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(3.dp))
+                    val resources = LocalResources.current
+                    val stationLoc = localizedStationLocation(resources, station)
                     val secondaryLine = when {
                         track != null && ui.trackArtist != null -> ui.trackArtist!!
-                        track != null -> station.name
-                        station.location.isNotEmpty() -> station.location
+                        track != null -> stationName
+                        stationLoc.isNotEmpty() -> stationLoc
                         else -> station.tags.firstOrNull().orEmpty()
                     }
                     if (secondaryLine.isNotEmpty()) {
@@ -504,7 +511,7 @@ fun NowPlayingScreen(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                FavoriteButton(station.id in favoriteIds, station.name) { vm.toggleFavorite(station) }
+                FavoriteButton(station.id in favoriteIds, stationName) { vm.toggleFavorite(station) }
             }
 
             // Compact contextual track actions (only when track metadata or recognizer available)
@@ -533,7 +540,7 @@ fun NowPlayingScreen(
                             label = stringResource(R.string.now_playing_copy),
                             active = false,
                             onClick = {
-                                copyToClipboard(context, trackInfoLabel, "$track — ${station.name}")
+                                copyToClipboard(context, trackInfoLabel, "$track — $stationName")
                                 vm.showMessage(R.string.msg_copied_track_info)
                             },
                         )
@@ -720,7 +727,7 @@ fun NowPlayingScreen(
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 28.dp),
             ) {
-                Text(stringResource(R.string.now_playing_sound_for, station.name), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.now_playing_sound_for, stationName), style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(12.dp))
                 if (ui.outputCapabilities.canUseEqualizer) {
                     EqualizerPresetPicker(
@@ -747,7 +754,7 @@ fun NowPlayingScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     Spacer(Modifier.height(14.dp))
                     VolumeTrimSection(
-                        stationName = station.name,
+                        stationName = stationName,
                         trimDb = ui.volumeTrimDb,
                         onChange = vm.playback::setVolumeTrim,
                     )
@@ -779,13 +786,15 @@ fun NowPlayingScreen(
     }
     if (showOnAir) {
         val trackInfoLabel = stringResource(R.string.now_playing_track_info_label)
+        val resources = LocalResources.current
         ModalBottomSheet(onDismissRequest = { showOnAir = false }) {
             RecentlyOnAirSheet(
                 entries = onAirHistory,
                 onToggleBookmark = vm::toggleOnAirBookmark,
                 onCopy = { entry ->
-                    copyToClipboard(context, trackInfoLabel, entry.copyText)
-                    vm.showMessage(R.string.msg_copied_entry, entry.copyText)
+                    val text = entry.copy(stationName = localizedStationName(resources, entry)).copyText
+                    copyToClipboard(context, trackInfoLabel, text)
+                    vm.showMessage(R.string.msg_copied_entry, text)
                 },
             )
         }
@@ -799,7 +808,7 @@ fun NowPlayingScreen(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
             ) {
-                Text(station.name, style = MaterialTheme.typography.titleLarge)
+                Text(stationName, style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(10.dp))
                 MoreOptionRow(
                     icon = Icons.Filled.Image,
@@ -1181,7 +1190,7 @@ private fun PodcastNowPlayingContent(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        episode.title,
+                        localizedEpisodeTitle(LocalResources.current, episode.title),
                         style = MaterialTheme.typography.headlineSmall,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -1426,7 +1435,7 @@ private fun RecentlyOnAirSheet(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                "${entry.stationName} · ${formatHistoryTimestamp(resources, entry.timestampMs, currentLocale)}",
+                                "${localizedStationName(resources, entry)} · ${formatHistoryTimestamp(resources, entry.timestampMs, currentLocale)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

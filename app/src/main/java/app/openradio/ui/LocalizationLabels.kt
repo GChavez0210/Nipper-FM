@@ -4,18 +4,21 @@ import android.content.res.Resources
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import app.openradio.R
 import app.openradio.domain.BufferProfile
 import app.openradio.domain.CastErrorDetail
 import app.openradio.domain.CastErrorReason
 import app.openradio.domain.Country
+import app.openradio.domain.CustomStreamBuilder
 import app.openradio.domain.DataUsageEstimator
 import app.openradio.domain.EqPreset
 import app.openradio.domain.FavoriteSort
 import app.openradio.domain.FavoritesLayout
 import app.openradio.domain.FeedLoadException
 import app.openradio.domain.MoodCollection
+import app.openradio.domain.OnAirEntry
 import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackErrorReason
 import app.openradio.domain.PlaybackStatus
@@ -38,6 +41,10 @@ import java.util.Locale
 import java.util.TimeZone
 
 private val combiningMarks = Regex("\\p{Mn}+")
+
+/** Lets messages take a [Station] as an argument and show its name in the current language. */
+private fun displayArgs(resources: Resources, args: List<Any>): Array<Any> =
+    args.map { if (it is Station) localizedStationName(resources, it) else it }.toTypedArray()
 
 sealed interface UiMessage {
     data class Literal(val text: String) : UiMessage
@@ -62,12 +69,12 @@ sealed interface UiMessage {
         is StringRes -> if (args.isEmpty()) {
             resources.getString(resId)
         } else {
-            resources.getString(resId, *args.toTypedArray())
+            resources.getString(resId, *displayArgs(resources, args))
         }
         is PluralRes -> if (args.isEmpty()) {
             resources.getQuantityString(resId, quantity)
         } else {
-            resources.getQuantityString(resId, quantity, *args.toTypedArray())
+            resources.getQuantityString(resId, quantity, *displayArgs(resources, args))
         }
         is SwitchedFeed -> resources.getString(
             R.string.msg_switched_feed,
@@ -523,6 +530,53 @@ fun formatCarDuration(resources: Resources, ms: Long): String {
 fun formatCarStationCount(resources: Resources, count: Int): String =
     resources.getQuantityString(R.plurals.car_station_count, count, count)
 
+const val CUSTOM_STREAM_COUNTRY = "Custom Stream"
+const val UNTITLED_EPISODE_TITLE = "Untitled episode"
+
+/**
+ * Localizes the stored `"Custom Stream"` sentinel country at display time while keeping stored
+ * values, backups, and sorting compatible across language changes.
+ */
+fun localizedStationCountry(resources: Resources, country: String?): String? = when {
+    country.isNullOrBlank() -> null
+    country == CUSTOM_STREAM_COUNTRY -> resources.getString(R.string.custom_stream_label)
+    else -> country
+}
+
+/**
+ * Localizes the stored name of an unnamed custom stream preview at display time. Station records,
+ * media item identity and track parsing keep using the stored name.
+ */
+fun localizedStationName(resources: Resources, station: Station): String =
+    localizedStationName(resources, station.name, station.id)
+
+fun localizedStationName(resources: Resources, name: String, stationId: String): String =
+    if (CustomStreamBuilder.isUnnamedPreview(stationId) && name == CustomStreamBuilder.PREVIEW_NAME) {
+        resources.getString(R.string.custom_stream_preview_name)
+    } else {
+        name
+    }
+
+fun localizedStationName(resources: Resources, entry: OnAirEntry): String =
+    localizedStationName(resources, entry.stationName, entry.stationId)
+
+@Composable
+fun stationDisplayName(station: Station): String = localizedStationName(LocalResources.current, station)
+
+/** Formats a station's state/country display line with `"Custom Stream"` localized at display time. */
+fun localizedStationLocation(resources: Resources, station: Station): String {
+    val state = station.state?.takeIf { it.isNotBlank() }
+    val country = localizedStationCountry(resources, station.country)
+    return listOfNotNull(state, country).joinToString(", ")
+}
+
+/**
+ * Localizes the stored `"Untitled episode"` fallback title at display time without altering
+ * cached RSS rows or saved playback progress.
+ */
+fun localizedEpisodeTitle(resources: Resources, title: String): String =
+    if (title == UNTITLED_EPISODE_TITLE) resources.getString(R.string.podcasts_untitled_episode) else title
+
 fun formatWidgetSubtitle(
     resources: Resources,
     station: Station?,
@@ -532,12 +586,14 @@ fun formatWidgetSubtitle(
     !trackTitle.isNullOrBlank() -> trackTitle
     status == PlaybackStatus.Live -> resources.getString(
         R.string.widget_live_format,
-        station?.location?.ifEmpty { resources.getString(R.string.widget_on_air) }
+        station?.let { localizedStationLocation(resources, it) }
+            ?.ifEmpty { resources.getString(R.string.widget_on_air) }
             ?: resources.getString(R.string.widget_on_air),
     )
     status == PlaybackStatus.Buffering -> resources.getString(R.string.playback_status_buffering)
     status == PlaybackStatus.Reconnecting -> resources.getString(R.string.playback_status_reconnecting)
     status == PlaybackStatus.Unavailable -> resources.getString(R.string.widget_stream_unavailable)
-    station != null -> station.location.ifEmpty { resources.getString(R.string.widget_ready_to_play) }
+    station != null -> localizedStationLocation(resources, station)
+        .ifEmpty { resources.getString(R.string.widget_ready_to_play) }
     else -> resources.getString(R.string.widget_subtitle_default)
 }

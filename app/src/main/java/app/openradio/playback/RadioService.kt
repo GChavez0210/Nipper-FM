@@ -646,7 +646,7 @@ class RadioService : MediaLibraryService() {
                     if (metadata.mediaType == MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE) {
                         metadata.title?.takeIf { it.isNotBlank() } ?: metadata.displayTitle
                     } else {
-                        metadata.title?.takeIf { it.isNotBlank() } ?: metadata.station ?: metadata.displayTitle
+                        metadata.title?.takeIf { it.isNotBlank() } ?: metadata.displayTitle ?: metadata.station
                     }
 
                 override fun getNotificationContentText(metadata: MediaMetadata): CharSequence? {
@@ -658,7 +658,7 @@ class RadioService : MediaLibraryService() {
                     val title = metadata.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }
                     val station = metadata.station?.toString()?.trim()
                     return if (title != null && !title.equals(station, ignoreCase = true)) {
-                        listOfNotNull(metadata.artist?.takeIf { it.isNotBlank() }, metadata.station ?: metadata.subtitle).joinToString(" · ")
+                        listOfNotNull(metadata.artist?.takeIf { it.isNotBlank() }, metadata.albumTitle ?: metadata.station ?: metadata.subtitle).joinToString(" · ")
                     } else {
                         metadata.subtitle ?: metadata.artist?.takeIf { it.isNotBlank() }
                     }
@@ -940,7 +940,7 @@ class RadioService : MediaLibraryService() {
             val idx = savedQueue.first.indexOfFirst { it.mediaId == workingId }.coerceAtLeast(0)
             savedQueue.first to idx
         } else {
-            listOf(working.toMediaItem(playable = true)) to 0
+            listOf(working.toMediaItem(playable = true, resources = resources)) to 0
         }
         if (autoSkip) {
             pendingAutoSkipTargetId = workingId
@@ -1011,7 +1011,12 @@ class RadioService : MediaLibraryService() {
                         "Skipped $failedName (${kind.name}); moving to $nextName",
                         failedStation,
                     )
-                    sendCarNotice(getString(R.string.car_notice_skipped_unavailable, failedName))
+                    sendCarNotice(
+                        getString(
+                            R.string.car_notice_skipped_unavailable,
+                            failedStation?.displayName(resources) ?: failedName,
+                        ),
+                    )
                     activePlayer.seekToDefaultPosition(target.index)
                     activePlayer.prepare()
                     activePlayer.play()
@@ -1067,7 +1072,7 @@ class RadioService : MediaLibraryService() {
                 station,
             )
             if (isCarSessionActive()) {
-                val stationName = station?.name ?: getString(R.string.car_this_station_fallback)
+                val stationName = station?.displayName(resources) ?: getString(R.string.car_this_station_fallback)
                 val notice = if (online) {
                     getString(R.string.car_notice_could_not_play_next_prev, stationName)
                 } else {
@@ -2317,7 +2322,7 @@ class RadioService : MediaLibraryService() {
                             wakeVolume = 0.05f
                             applyVolume()
                         }
-                        activePlayer.setMediaItem(station.toMediaItem(playable = true))
+                        activePlayer.setMediaItem(station.toMediaItem(playable = true, resources = resources))
                         activePlayer.prepare()
                         activePlayer.play()
                         SessionResult(SessionResult.RESULT_SUCCESS)
@@ -2412,7 +2417,7 @@ class RadioService : MediaLibraryService() {
                         )
                         activePlayer.replaceMediaItem(
                             activePlayer.currentMediaItemIndex,
-                            updatedStation.toMediaItem(playable = true),
+                            updatedStation.toMediaItem(playable = true, resources = resources),
                         )
                         scope.launch { repo.rememberStreamUrl(station.id, url) }
                         activePlayer.prepare()
@@ -2426,7 +2431,7 @@ class RadioService : MediaLibraryService() {
                     val item = activePlayer.currentMediaItem
                     val station = item?.toStation()
                     if (station != null && station.id == stationId) {
-                        val updated = station.copy(customLogoUrl = customLogo).toMediaItem(playable = true)
+                        val updated = station.copy(customLogoUrl = customLogo).toMediaItem(playable = true, resources = resources)
                         activePlayer.replaceMediaItem(activePlayer.currentMediaItemIndex, updated)
                         updateWidget()
                     }
@@ -2497,7 +2502,7 @@ class RadioService : MediaLibraryService() {
                         val queue = picked.queue?.takeIf { it.isNotEmpty() } ?: listOf(station)
                         val index = queue.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
                         val items = queue.mapIndexed { i, s ->
-                            (if (i == index) station else s).toMediaItem(playable = true)
+                            (if (i == index) station else s).toMediaItem(playable = true, resources = resources)
                         }
                         activePlayer.setMediaItems(items, index, C.TIME_UNSET)
                         activePlayer.prepare()
@@ -2593,9 +2598,9 @@ class RadioService : MediaLibraryService() {
                     }
                 }
                 parentId == MediaIds.ALL_FAVORITES || playlist != null ->
-                    playlistStations(parentId).orEmpty().map { it.toMediaItem(playable = false, sourceFolder = parentId) }
+                    playlistStations(parentId).orEmpty().map { it.toMediaItem(playable = false, sourceFolder = parentId, resources = resources) }
                 parentId == MediaIds.BROWSE -> buildCarExploreChildren()
-                parentId == MediaIds.RECENTS -> repo.recentsNow().map { it.toMediaItem(playable = false) }
+                parentId == MediaIds.RECENTS -> repo.recentsNow().map { it.toMediaItem(playable = false, resources = resources) }
                 parentId == MediaIds.RECENT_ROOT -> buildRecentRootItems()
                 parentId == MediaIds.COUNTRIES -> carCountryCodes().map { code ->
                     folder(
@@ -2622,7 +2627,7 @@ class RadioService : MediaLibraryService() {
                         // Nothing cached yet and the directory is unreachable.
                         return@future LibraryResult.ofError(SessionError.ERROR_IO)
                     }
-                    stations.map { it.toMediaItem(playable = false) }
+                    stations.map { it.toMediaItem(playable = false, resources = resources) }
                 }
                 else -> return@future LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
             }
@@ -2667,7 +2672,7 @@ class RadioService : MediaLibraryService() {
             val id = MediaIds.stationId(mediaId)
             val station = id?.let { repo.localStation(it) ?: container.carCache.findStation(it) ?: repo.resolveForPlayback(it) }
             if (station == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
-            else LibraryResult.ofItem(station.toMediaItem(playable = false, sourceFolder = MediaIds.sourceFolder(mediaId)), null)
+            else LibraryResult.ofItem(station.toMediaItem(playable = false, sourceFolder = MediaIds.sourceFolder(mediaId), resources = resources), null)
         }
 
         override fun onSearch(
@@ -2732,7 +2737,7 @@ class RadioService : MediaLibraryService() {
                 val queue = picked.queue?.takeIf { it.isNotEmpty() } ?: listOf(station)
                 val index = queue.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
                 val items = queue.mapIndexed { i, s ->
-                    (if (i == index) station else s).toMediaItem(playable = true)
+                    (if (i == index) station else s).toMediaItem(playable = true, resources = resources)
                 }
                 return@future MediaSession.MediaItemsWithStartPosition(items, index, C.TIME_UNSET)
             }
@@ -2788,7 +2793,7 @@ class RadioService : MediaLibraryService() {
             val index = list.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
             val items = list.mapIndexed { i, s ->
                 // The chosen station keeps the URL we just resolved; others use the cached URL.
-                (if (i == index) station else s).toMediaItem(playable = true)
+                (if (i == index) station else s).toMediaItem(playable = true, resources = resources)
             }
             MediaSession.MediaItemsWithStartPosition(items, index, C.TIME_UNSET)
         }
@@ -2800,9 +2805,9 @@ class RadioService : MediaLibraryService() {
         ): ListenableFuture<MutableList<MediaItem>> = scope.future {
             mediaItems.mapNotNull { item ->
                 if (MediaIds.isPodcast(item.mediaId)) {
-                    (item.toPodcastEpisode() ?: resolvePodcastEpisode(item.mediaId))?.toMediaItem(playable = true)
+                    (item.toPodcastEpisode() ?: resolvePodcastEpisode(item.mediaId))?.toMediaItem(playable = true, resources = resources)
                 } else {
-                    resolveRequest(item)?.station?.toMediaItem(playable = true)
+                    resolveRequest(item)?.station?.toMediaItem(playable = true, resources = resources)
                 }
             }.toMutableList()
         }
@@ -2838,7 +2843,7 @@ class RadioService : MediaLibraryService() {
             return MediaSession.MediaItemsWithStartPosition(queue, idx, posMs)
         }
         val queue = wheelQueue() ?: return null
-        val items = queue.stations.map { it.toMediaItem(playable = playable) }
+        val items = queue.stations.map { it.toMediaItem(playable = playable, resources = resources) }
         return MediaSession.MediaItemsWithStartPosition(items, queue.startIndex, C.TIME_UNSET)
     }
 
@@ -3087,14 +3092,14 @@ class RadioService : MediaLibraryService() {
         val topStations = presets.ifEmpty { favorites.take(6) }
         val topGroup = getString(if (presets.isNotEmpty()) R.string.car_group_presets else R.string.nav_favorites)
         topStations.forEach { st ->
-            items += st.toMediaItem(playable = false, groupTitle = topGroup)
+            items += st.toMediaItem(playable = false, groupTitle = topGroup, resources = resources)
         }
 
         val shownIds = topStations.mapTo(HashSet()) { it.id }
         val jumpBackIn = getString(R.string.car_group_jump_back_in)
         val recents = repo.recentsNow().filterNot { it.id in shownIds }.take(4)
         recents.forEach { st ->
-            items += st.toMediaItem(playable = false, groupTitle = jumpBackIn)
+            items += st.toMediaItem(playable = false, groupTitle = jumpBackIn, resources = resources)
         }
 
         val inProgress = podcastsRepo.recentProgress.first()
@@ -3134,7 +3139,7 @@ class RadioService : MediaLibraryService() {
         val recentlyPlayedGroup = getString(R.string.favorites_recently_played)
         val recents = repo.recentsNow()
         recents.forEach { st ->
-            items += st.toMediaItem(playable = false, groupTitle = recentlyPlayedGroup)
+            items += st.toMediaItem(playable = false, groupTitle = recentlyPlayedGroup, resources = resources)
         }
         return items
     }
@@ -3235,6 +3240,7 @@ class RadioService : MediaLibraryService() {
                 }
             }.joinToString(" · ").ifEmpty { feed.show.title }
             playback.toMediaItem(
+                resources = resources,
                 playable = false,
                 subtitleOverride = subtitle,
                 progressFraction = prog?.progressFraction,
@@ -3248,14 +3254,15 @@ class RadioService : MediaLibraryService() {
             val prog = runCatching { podcastsRepo.getProgress(ep.feedUrl, ep.episodeId, ep.audioUrl) }.getOrNull()
             return listOf(
                 ep.toMediaItem(
+                    resources = resources,
                     playable = false,
                     progressFraction = prog?.progressFraction,
                     completed = prog?.completed == true,
                 ),
             )
         }
-        return wheelQueue()?.current?.let { listOf(it.toMediaItem(playable = false)) }
-            ?: repo.recentsNow().take(1).map { it.toMediaItem(playable = false) }
+        return wheelQueue()?.current?.let { listOf(it.toMediaItem(playable = false, resources = resources)) }
+            ?: repo.recentsNow().take(1).map { it.toMediaItem(playable = false, resources = resources) }
     }
 
     private suspend fun recentResumablePodcastIfNewer(): Pair<PodcastEpisodePlayback, Long>? {
@@ -3319,6 +3326,7 @@ class RadioService : MediaLibraryService() {
         val ep = resolvePodcastEpisode(mediaId) ?: return null
         val prog = runCatching { podcastsRepo.getProgress(ep.feedUrl, ep.episodeId, ep.audioUrl) }.getOrNull()
         return ep.toMediaItem(
+            resources = resources,
             playable = false,
             progressFraction = prog?.progressFraction,
             completed = prog?.completed == true,
@@ -3333,7 +3341,7 @@ class RadioService : MediaLibraryService() {
             if (idx >= 0) {
                 val items = episodes.mapIndexed { i, item ->
                     if (i == idx) {
-                        ep.toMediaItem(playable = playable)
+                        ep.toMediaItem(playable = playable, resources = resources)
                     } else {
                         PodcastEpisodePlayback(
                             feedUrl = feed.canonicalFeedUrl,
@@ -3344,13 +3352,13 @@ class RadioService : MediaLibraryService() {
                             audioUrl = item.audioUrl,
                             artworkUrl = item.artworkUrl ?: feed.show.artworkUrl,
                             durationMs = item.durationMs,
-                        ).toMediaItem(playable = playable)
+                        ).toMediaItem(playable = playable, resources = resources)
                     }
                 }
                 return items to idx
             }
         }
-        return listOf(ep.toMediaItem(playable = playable)) to 0
+        return listOf(ep.toMediaItem(playable = playable, resources = resources)) to 0
     }
 
     private suspend fun buildCarExploreChildren(): List<MediaItem> {
@@ -3402,7 +3410,7 @@ class RadioService : MediaLibraryService() {
         if (stations.isNotEmpty()) lastCarSearchStations = stations
         val stationsGroup = getString(R.string.car_group_stations)
         stations.forEach { st ->
-            items += st.toMediaItem(playable = false, groupTitle = stationsGroup)
+            items += st.toMediaItem(playable = false, groupTitle = stationsGroup, resources = resources)
         }
         val clean = query.trim()
         if (clean.length >= 2) {
@@ -3472,6 +3480,7 @@ class RadioService : MediaLibraryService() {
             durationMs = prog.effectiveDurationMs,
         )
         return ep.toMediaItem(
+            resources = resources,
             playable = false,
             groupTitle = groupTitle,
             subtitleOverride = sub,

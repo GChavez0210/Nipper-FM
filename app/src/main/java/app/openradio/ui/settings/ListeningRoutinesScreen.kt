@@ -47,6 +47,7 @@ import app.openradio.domain.Station
 import app.openradio.playback.ListeningRoutine
 import app.openradio.playback.ListeningRoutines
 import app.openradio.ui.formatRoutineTime
+import app.openradio.ui.stationDisplayName
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.UUID
@@ -99,7 +100,7 @@ internal fun ListeningRoutinesSettings(modifier: Modifier = Modifier) {
         routines.sortedWith(compareBy({ it.hour }, { it.minute })).forEach { routine ->
             Card(onClick = { editingId = routine.id }, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text(routine.stationName, style = MaterialTheme.typography.titleMedium)
+                    Text(stationDisplayName(routine.station), style = MaterialTheme.typography.titleMedium)
                     Text(formatRoutineTime(routine.hour, routine.minute, is24Hour, locale))
                     Text(routine.days.sorted().joinToString(", ") { it.getDisplayName(TextStyle.SHORT, locale) })
                     if (routine.wakeUp) Text(stringResource(R.string.routines_wake_up_badge))

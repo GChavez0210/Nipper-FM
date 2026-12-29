@@ -61,6 +61,27 @@ object SurprisePicker {
 
 /** Validates and builds custom HLS/M3U8, Icecast, and Shoutcast station entries. */
 object CustomStreamBuilder {
+    /**
+     * Stored name of an unnamed preview. Always English, because played previews are saved in
+     * recents; `localizedStationName` translates it for display.
+     */
+    const val PREVIEW_NAME = "Custom Stream Preview"
+
+    /**
+     * Marks, in the station id, that the app chose the name. The name alone cannot tell, because a
+     * user can type the same words. The id is kept by storage, backups, history and Cast.
+     */
+    private const val UNNAMED_PREVIEW_ID_PREFIX = "custom:unnamed-preview-"
+
+    fun buildPreview(name: String, rawUrl: String): Station? =
+        if (name.isBlank()) {
+            build(PREVIEW_NAME, rawUrl, id = "$UNNAMED_PREVIEW_ID_PREFIX${UUID.randomUUID()}")
+        } else {
+            build(name, rawUrl)
+        }
+
+    fun isUnnamedPreview(stationId: String): Boolean = stationId.startsWith(UNNAMED_PREVIEW_ID_PREFIX)
+
     fun isValidUrl(rawUrl: String): Boolean {
         val trimmed = rawUrl.trim()
         if (!trimmed.startsWith("http://", ignoreCase = true) &&

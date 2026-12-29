@@ -9,6 +9,7 @@ import android.service.quicksettings.TileService
 import app.openradio.R
 import app.openradio.RadioApp
 import app.openradio.domain.PlaybackStatus
+import app.openradio.ui.localizedStationName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -70,7 +71,7 @@ class LastStationTileService : TileService() {
             else -> Tile.STATE_UNAVAILABLE
         }
         tile.icon = Icon.createWithResource(this, R.drawable.ic_stat_radio)
-        tile.label = station?.name ?: getString(R.string.app_name)
+        tile.label = station?.let { localizedStationName(resources, it) } ?: getString(R.string.app_name)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
                 station == null -> getString(R.string.tile_no_station)

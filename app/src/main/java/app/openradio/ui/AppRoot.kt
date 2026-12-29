@@ -483,8 +483,9 @@ private fun MiniPlayer(vm: AppViewModel, onClick: () -> Unit) {
                 )
             }
             Spacer(Modifier.width(12.dp))
+            val resources = LocalResources.current
             Column(Modifier.weight(1f)) {
-                val primaryTitle = podcast?.title ?: station?.name.orEmpty()
+                val primaryTitle = podcast?.let { localizedEpisodeTitle(resources, it.title) } ?: station?.let { localizedStationName(resources, it) }.orEmpty()
                 Text(
                     primaryTitle,
                     style = MaterialTheme.typography.titleSmall,
@@ -498,7 +499,10 @@ private fun MiniPlayer(vm: AppViewModel, onClick: () -> Unit) {
                 } else if (ui.trackTitle != null && ui.status == PlaybackStatus.Live) {
                     ui.trackTitle.orEmpty()
                 } else {
-                    listOfNotNull(station?.state ?: station?.country, statusText.takeIf { it.isNotEmpty() }).joinToString(" · ")
+                    listOfNotNull(
+                        station?.state ?: localizedStationCountry(resources, station?.country),
+                        statusText.takeIf { it.isNotEmpty() },
+                    ).joinToString(" · ")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(

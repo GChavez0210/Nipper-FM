@@ -341,6 +341,26 @@ class TrackInfoPlayerTest {
     }
 
     @Test
+    fun translatedStationNameIsShownWhileTheStoredNameStillFiltersTitles() {
+        val stored = station.toMediaItem(playable = true)
+        val item = stored.buildUpon()
+            .setMediaMetadata(stored.mediaMetadata.buildUpon().setDisplayTitle("Nombre traducido").build())
+            .build()
+        fun shownWhenStreamSends(title: String): MediaMetadata =
+            TrackInfoPlayer(FakePlayer(item, item.mediaMetadata.buildUpon().setTitle(title).build())).mediaMetadata
+
+        val stationOnly = shownWhenStreamSends(station.name)
+        assertNull(stationOnly.title)
+        assertEquals("Nombre traducido", stationOnly.displayTitle?.toString())
+
+        val meta = shownWhenStreamSends("Fabrizio De André - La città vecchia")
+        assertEquals("La città vecchia", meta.title?.toString())
+        assertEquals("Fabrizio De André · Nombre traducido", meta.subtitle?.toString())
+        assertEquals("Nombre traducido", meta.albumTitle?.toString())
+        assertEquals(station.name, meta.station?.toString())
+    }
+
+    @Test
     fun embeddedArtworkIsPreservedWhenNotClearedAndSuppressesLookupUri() {
         val item = station.toMediaItem(playable = true)
         val apic = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())

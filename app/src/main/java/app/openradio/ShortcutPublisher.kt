@@ -7,6 +7,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import app.openradio.domain.Station
+import app.openradio.ui.localizedStationName
 
 /**
  * Keeps a dynamic "Play <station>" launcher/Assistant shortcut pointing at the most recently
@@ -17,10 +18,10 @@ object ShortcutPublisher {
     internal const val ID = "play_recent_dynamic"
 
     internal fun shortLabel(context: Context, station: Station): String =
-        station.name.take(SHORT_LABEL_MAX).ifBlank { context.getString(R.string.shortcut_station_fallback) }
+        localizedStationName(context.resources, station).take(SHORT_LABEL_MAX).ifBlank { context.getString(R.string.shortcut_station_fallback) }
 
     internal fun longLabel(context: Context, station: Station): String =
-        context.getString(R.string.shortcut_play_station, station.name).take(LONG_LABEL_MAX)
+        context.getString(R.string.shortcut_play_station, localizedStationName(context.resources, station)).take(LONG_LABEL_MAX)
 
     fun pinStation(context: Context, station: Station): Boolean = runCatching {
         val intent = Intent(context, MainActivity::class.java)

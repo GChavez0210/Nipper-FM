@@ -9,6 +9,7 @@ import androidx.core.content.getSystemService
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.test.core.app.ApplicationProvider
+import app.openradio.data.remote.RssFeedParser
 import app.openradio.domain.BackupCodec
 import app.openradio.domain.BackupPayload
 import app.openradio.domain.BufferProfile
@@ -16,6 +17,7 @@ import app.openradio.domain.CastErrorDetail
 import app.openradio.domain.CastErrorReason
 import app.openradio.domain.CastFailureClassifier
 import app.openradio.domain.Country
+import app.openradio.domain.CustomStreamBuilder
 import app.openradio.domain.EqPreset
 import app.openradio.domain.FailureKind
 import app.openradio.domain.FavoriteSort
@@ -23,6 +25,7 @@ import app.openradio.domain.FavoritesLayout
 import app.openradio.domain.FeedLoadException
 import app.openradio.domain.GenreCatalog
 import app.openradio.domain.MoodCollection
+import app.openradio.domain.OnAirEntry
 import app.openradio.domain.PlaybackErrorClassifier
 import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackErrorKind
@@ -42,6 +45,8 @@ import app.openradio.playback.SleepSoundService
 import app.openradio.playback.putCastError
 import app.openradio.playback.readCastError
 import app.openradio.playback.syncExistingNotificationChannels
+import app.openradio.ui.CUSTOM_STREAM_COUNTRY
+import app.openradio.ui.UNTITLED_EPISODE_TITLE
 import app.openradio.ui.UiMessage
 import app.openradio.ui.carGenreDisplayLabel
 import app.openradio.ui.countryDisplayName
@@ -58,12 +63,16 @@ import app.openradio.ui.labelRes
 import app.openradio.ui.localizedAppearanceSummary
 import app.openradio.ui.localizedCastError
 import app.openradio.ui.localizedEpisodeDuration
+import app.openradio.ui.localizedEpisodeTitle
 import app.openradio.ui.localizedFeedLabel
 import app.openradio.ui.localizedFeedQualityBadge
 import app.openradio.ui.localizedHourlyDataUsage
 import app.openradio.ui.localizedPlaybackError
 import app.openradio.ui.localizedPodcastCategoryLabel
 import app.openradio.ui.localizedSleepSoundTitle
+import app.openradio.ui.localizedStationCountry
+import app.openradio.ui.localizedStationLocation
+import app.openradio.ui.localizedStationName
 import app.openradio.ui.podcastFeedErrorMessage
 import app.openradio.ui.sleepSoundTitleRes
 import app.openradio.ui.sortedCountriesForDisplay
@@ -1206,6 +1215,128 @@ class LocalizationResourcesTest {
 
         ShortcutPublisher.refreshRecent(esUs, station)
         assertEquals(listOf("Reproducir KEXP 90.3 FM"), recentLabels())
+    }
+
+    @Test
+    fun batch8CustomStreamAndUntitledEpisodeLocalizeAtDisplayTimeWithoutChangingStoredValues() {
+        val en = contextFor(Locale.US)
+        val esUs = contextFor(Locale.forLanguageTag("es-US"))
+
+        // CustomStreamBuilder keeps the canonical stored sentinel "Custom Stream" unchanged.
+        val custom = CustomStreamBuilder.build("Studio Feed", "https://example.com/live.mp3")!!
+        assertEquals(CUSTOM_STREAM_COUNTRY, custom.country)
+        assertTrue(custom.isCustom)
+
+        assertEquals("Custom Stream", localizedStationCountry(en.resources, custom.country))
+        assertEquals("Transmisión personalizada", localizedStationCountry(esUs.resources, custom.country))
+        assertEquals("Custom Stream", localizedStationLocation(en.resources, custom))
+        assertEquals("Transmisión personalizada", localizedStationLocation(esUs.resources, custom))
+        assertEquals(
+            "Live • Custom Stream",
+            formatWidgetSubtitle(en.resources, custom, PlaybackStatus.Live, null),
+        )
+        assertEquals(
+            "En vivo • Transmisión personalizada",
+            formatWidgetSubtitle(esUs.resources, custom, PlaybackStatus.Live, null),
+        )
+        assertEquals(
+            "Custom Stream",
+            formatWidgetSubtitle(en.resources, custom, PlaybackStatus.Paused, null),
+        )
+        assertEquals(
+            "Transmisión personalizada",
+            formatWidgetSubtitle(esUs.resources, custom, PlaybackStatus.Paused, null),
+        )
+
+        // Normal station countries are untouched.
+        val regular = Station("s1", "KEXP", "https://example.com/kexp", state = "WA", country = "United States")
+        assertEquals("WA, United States", localizedStationLocation(esUs.resources, regular))
+
+        // Preview fallback name localizes in both languages.
+        assertEquals("Custom Stream Preview", en.getString(R.string.custom_stream_preview_name))
+        assertEquals(
+            "Vista previa de transmisión personalizada",
+            esUs.getString(R.string.custom_stream_preview_name),
+        )
+        val preview = CustomStreamBuilder.buildPreview("", "https://example.com/live.mp3")!!
+        assertEquals("Custom Stream Preview", preview.name)
+        assertEquals("Custom Stream Preview", localizedStationName(en.resources, preview))
+        assertEquals("Vista previa de transmisión personalizada", localizedStationName(esUs.resources, preview))
+        assertEquals(
+            "Se actualizó el logotipo de Vista previa de transmisión personalizada",
+            UiMessage.StringRes(R.string.msg_station_logo_updated, listOf(preview)).resolve(esUs.resources),
+        )
+        val heard = OnAirEntry(
+            stationId = preview.id, stationName = preview.name, trackTitle = "Song", timestampMs = 0L,
+        )
+        assertEquals("Vista previa de transmisión personalizada", localizedStationName(esUs.resources, heard))
+        // Only the default name of a custom stream is translated.
+        assertEquals("Mi radio", localizedStationName(esUs.resources, preview.copy(name = "Mi radio")))
+        assertEquals(
+            "Custom Stream Preview",
+            localizedStationName(esUs.resources, regular.copy(name = "Custom Stream Preview")),
+        )
+        // A user can choose the default's exact words; that is their name, in any custom record.
+        listOf(
+            CustomStreamBuilder.buildPreview("Custom Stream Preview", "https://example.com/live.mp3")!!,
+            CustomStreamBuilder.build("Custom Stream Preview", "https://example.com/live.mp3")!!,
+        ).forEach { typed ->
+            assertEquals("Custom Stream Preview", localizedStationName(esUs.resources, typed))
+            assertEquals(
+                "Custom Stream Preview",
+                localizedStationName(esUs.resources, heard.copy(stationId = typed.id)),
+            )
+        }
+
+        // RssFeedParser keeps the stored "Untitled episode" sentinel unchanged; display localizes it.
+        val rssXml = """
+            <rss version="2.0"><channel>
+              <title>Signal Lab</title>
+              <item><enclosure url="https://example.com/ep1.mp3" type="audio/mpeg"/></item>
+              <item><title>Publisher Original Title</title><enclosure url="https://example.com/ep2.mp3" type="audio/mpeg"/></item>
+            </channel></rss>
+        """.trimIndent()
+        val parsed = RssFeedParser.parse(
+            xml = rssXml,
+            requestedUrl = "https://example.com/feed.xml",
+            canonicalFeedUrl = "https://example.com/feed.xml",
+        )
+        assertEquals(UNTITLED_EPISODE_TITLE, parsed.episodes[0].title)
+        assertEquals("Untitled episode", localizedEpisodeTitle(en.resources, parsed.episodes[0].title))
+        assertEquals("Episodio sin título", localizedEpisodeTitle(esUs.resources, parsed.episodes[0].title))
+        assertEquals("Publisher Original Title", localizedEpisodeTitle(esUs.resources, parsed.episodes[1].title))
+    }
+
+    @Test
+    fun batch8PerAppLocaleConfigDeclaresEnglishAndUsSpanish() {
+        val localesFile = File("src/main/res/xml/locales_config.xml")
+        assertTrue("Missing locales_config.xml", localesFile.exists())
+        val localesDoc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(localesFile)
+        val localeNodes = localesDoc.getElementsByTagName("locale")
+        val declared = (0 until localeNodes.length).map { i ->
+            (localeNodes.item(i) as Element).getAttribute("android:name")
+        }
+        assertEquals(listOf("en", "es-US"), declared)
+
+        val manifestFile = File("src/main/AndroidManifest.xml")
+        assertTrue("Missing AndroidManifest.xml", manifestFile.exists())
+        val manifestDoc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifestFile)
+        val appEl = manifestDoc.getElementsByTagName("application").item(0) as Element
+        assertEquals("@xml/locales_config", appEl.getAttribute("android:localeConfig"))
+    }
+
+    @Test
+    fun batch8LocaleFallbackForOtherSpanishAndNonSpanishLocales() {
+        for (tag in listOf("es-MX", "es-ES", "es")) {
+            val ctx = contextFor(Locale.forLanguageTag(tag))
+            assertEquals("Expected Spanish fallback for $tag", "Explorar", ctx.getString(R.string.nav_explore))
+            assertEquals("Expected Spanish fallback for $tag", "Favoritos", ctx.getString(R.string.nav_favorites))
+        }
+        for (tag in listOf("fr-FR", "de-DE", "ja-JP")) {
+            val ctx = contextFor(Locale.forLanguageTag(tag))
+            assertEquals("Expected English fallback for $tag", "Explore", ctx.getString(R.string.nav_explore))
+            assertEquals("Expected English fallback for $tag", "Favorites", ctx.getString(R.string.nav_favorites))
+        }
     }
 
     companion object {

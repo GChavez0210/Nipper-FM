@@ -96,6 +96,7 @@ import app.openradio.ui.components.NipperTopBar
 import app.openradio.ui.components.SectionHeader
 import app.openradio.ui.formatPodcastDate
 import app.openradio.ui.localizedEpisodeDuration
+import app.openradio.ui.localizedEpisodeTitle
 import app.openradio.ui.localizedPodcastCategoryLabel
 import app.openradio.ui.theme.LocalNeumorphicStyle
 import app.openradio.ui.theme.neuInset
@@ -820,8 +821,9 @@ private fun EpisodeRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val displayTitle = localizedEpisodeTitle(resources, episode.title)
                     Text(
-                        episode.title,
+                        displayTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isCurrent) accent else MaterialTheme.colorScheme.onSurface,
@@ -861,12 +863,13 @@ private fun EpisodeRow(
                     .clickable(onClick = onPlay),
                 contentAlignment = Alignment.Center,
             ) {
+                val displayTitle = localizedEpisodeTitle(resources, episode.title)
                 Icon(
                     Icons.Filled.PlayArrow,
                     contentDescription = if (progress != null && !progress.completed && progress.positionMs > 0L) {
-                        stringResource(R.string.podcasts_resume_episode_desc, episode.title)
+                        stringResource(R.string.podcasts_resume_episode_desc, displayTitle)
                     } else {
-                        stringResource(R.string.podcasts_play_episode_desc, episode.title)
+                        stringResource(R.string.podcasts_play_episode_desc, displayTitle)
                     },
                     tint = if (isCurrent) accent else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp),
@@ -942,9 +945,10 @@ private fun ContinueListeningRow(progress: EpisodeProgress, onClick: () -> Unit)
     ) {
         PodcastArtwork(progress.artworkUrl, size = 48.dp, cornerRadius = 11.dp)
         Spacer(Modifier.width(12.dp))
+        val displayTitle = localizedEpisodeTitle(LocalResources.current, progress.title)
         Column(Modifier.weight(1f)) {
             Text(
-                progress.title,
+                displayTitle,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -971,7 +975,7 @@ private fun ContinueListeningRow(progress: EpisodeProgress, onClick: () -> Unit)
         Spacer(Modifier.width(10.dp))
         Icon(
             Icons.Filled.PlayArrow,
-            contentDescription = stringResource(R.string.podcasts_resume_episode_desc, progress.title),
+            contentDescription = stringResource(R.string.podcasts_resume_episode_desc, displayTitle),
             tint = accent,
         )
     }
