@@ -16,19 +16,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.openradio.R
 import app.openradio.domain.SleepSoundCatalog
 import app.openradio.ui.components.NipperSubTopBar
+import app.openradio.ui.localizedSleepSoundTitle
 
 @Composable
 internal fun SleepCreditsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val sounds = remember(context) {
         SleepSoundCatalog.load(context.applicationContext).getOrDefault(emptyList())
     }
 
     Column(Modifier.fillMaxSize()) {
-        NipperSubTopBar(title = "Sleep sound credits", onBack = onBack)
+        NipperSubTopBar(title = stringResource(R.string.sleep_credits_title), onBack = onBack)
 
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -37,9 +42,7 @@ internal fun SleepCreditsScreen(onBack: () -> Unit) {
         ) {
             item {
                 Text(
-                    "All bundled sleep sounds are stored offline and released under CC0 1.0 " +
-                        "(Public Domain Dedication). White, pink, and brown noise loops were " +
-                        "generated locally with ffmpeg anoisesrc.",
+                    stringResource(R.string.sleep_credits_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -50,31 +53,34 @@ internal fun SleepCreditsScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Text(sound.title, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Creator: ${sound.creator}",
+                        localizedSleepSoundTitle(resources, sound),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.sleep_credits_creator, sound.creator),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        "Licence: ${sound.license}",
+                        stringResource(R.string.sleep_credits_license, sound.license),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (sound.sourceUrl.isNotBlank()) {
                         Text(
-                            "Source: ${sound.sourceUrl}",
+                            stringResource(R.string.sleep_credits_source, sound.sourceUrl),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else if (sound.source.isNotBlank()) {
                         Text(
-                            "Source: ${sound.source}",
+                            stringResource(R.string.sleep_credits_source, sound.source),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     if (sound.modifications.isNotBlank()) {
                         Text(
-                            "Modifications: ${sound.modifications}",
+                            stringResource(R.string.sleep_credits_modifications, sound.modifications),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

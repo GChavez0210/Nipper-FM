@@ -472,4 +472,40 @@
     <string name="podcast_category_music">Music</string>
     <string name="podcast_category_tv_film">TV &amp; Film</string>
     <string name="podcast_category_fiction">Fiction</string>
+
+    <!-- Batch 5: Sleep sounds, timer, and credits -->
+    <string name="sleep_timer_pill_idle">Timer</string>
+    <string name="sleep_timer_pill_active_desc">Sleep timer, %1$s remaining</string>
+    <string name="sleep_sounds_load_error">Couldn’t load the bundled sleep sounds.</string>
+    <string name="sleep_sounds_fading_in">Fading in %1$s</string>
+    <string name="sleep_sounds_playing_softly">Playing softly</string>
+    <string name="sleep_sounds_pause_desc">Pause sleep sound</string>
+    <string name="sleep_sounds_resume_desc">Resume sleep sound</string>
+    <string name="sleep_sounds_stop_desc">Stop sleep sound</string>
+    <string name="sleep_sounds_badge_active">ACTIVE</string>
+    <string name="sleep_sounds_badge_paused">PAUSED</string>
+    <string name="sleep_sound_tile_playing_desc">%1$s, playing, tap to pause</string>
+    <string name="sleep_sound_tile_paused_desc">%1$s, paused, tap to resume</string>
+    <string name="sleep_sound_tile_idle_desc">%1$s, tap to play</string>
+    <string name="sleep_notification_artist">Nipper FM Sleep</string>
+
+    <string name="sleep_sound_rain">Rain</string>
+    <string name="sleep_sound_rain_roof">Rain on the roof</string>
+    <string name="sleep_sound_thunderstorm">Thunderstorm</string>
+    <string name="sleep_sound_ocean">Ocean waves</string>
+    <string name="sleep_sound_campfire">Campfire</string>
+    <string name="sleep_sound_night">Night ambience</string>
+    <string name="sleep_sound_fan">AC Hum</string>
+    <string name="sleep_sound_forest">Forest ambience</string>
+    <string name="sleep_sound_river">Soft river water</string>
+    <string name="sleep_sound_white_noise">White noise</string>
+    <string name="sleep_sound_pink_noise">Pink noise</string>
+    <string name="sleep_sound_brown_noise">Brown noise</string>
+
+    <string name="sleep_credits_title">Sleep sound credits</string>
+    <string name="sleep_credits_intro">All bundled sleep sounds are stored offline and released under CC0 1.0 (Public Domain Dedication). White, pink, and brown noise loops were generated locally with ffmpeg anoisesrc.</string>
+    <string name="sleep_credits_creator">Creator: %1$s</string>
+    <string name="sleep_credits_license">Licence: %1$s</string>
+    <string name="sleep_credits_source">Source: %1$s</string>
+    <string name="sleep_credits_modifications">Modifications: %1$s</string>
 </resources>

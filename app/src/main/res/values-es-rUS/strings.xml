@@ -243,7 +243,7 @@
     <string name="now_playing_signal_sources_desc">Detalles de la señal y fuentes de transmisión</string>
     <string name="now_playing_more_options_desc">Más opciones</string>
     <string name="now_playing_sleep_after_track_desc">Detener al terminar esta canción</string>
-    <string name="now_playing_sleep_timer_left_desc">Temporizador de apagado, quedan %1$s</string>
+    <string name="now_playing_sleep_timer_left_desc">Temporizador de apagado, tiempo restante: %1$s</string>
     <string name="now_playing_set_sleep_timer_desc">Programar temporizador de apagado</string>
     <string name="now_playing_sound_for">Sonido para %1$s</string>
     <string name="now_playing_using_global_preset">Se usa el preajuste general</string>
@@ -470,4 +470,40 @@
     <string name="podcast_category_music">Música</string>
     <string name="podcast_category_tv_film">TV y cine</string>
     <string name="podcast_category_fiction">Ficción</string>
+
+    <!-- Batch 5: Sleep sounds, timer, and credits -->
+    <string name="sleep_timer_pill_idle">Temporizador</string>
+    <string name="sleep_timer_pill_active_desc">Temporizador de apagado, tiempo restante: %1$s</string>
+    <string name="sleep_sounds_load_error">No se pudieron cargar los sonidos para dormir incluidos en la app.</string>
+    <string name="sleep_sounds_fading_in">Se apaga en %1$s</string>
+    <string name="sleep_sounds_playing_softly">Reproduciendo a bajo volumen</string>
+    <string name="sleep_sounds_pause_desc">Pausar sonido para dormir</string>
+    <string name="sleep_sounds_resume_desc">Reanudar sonido para dormir</string>
+    <string name="sleep_sounds_stop_desc">Detener sonido para dormir</string>
+    <string name="sleep_sounds_badge_active">ACTIVO</string>
+    <string name="sleep_sounds_badge_paused">EN PAUSA</string>
+    <string name="sleep_sound_tile_playing_desc">%1$s, reproduciendo, toca para pausar</string>
+    <string name="sleep_sound_tile_paused_desc">%1$s, en pausa, toca para reanudar</string>
+    <string name="sleep_sound_tile_idle_desc">%1$s, toca para reproducir</string>
+    <string name="sleep_notification_artist">Nipper FM Sueño</string>
+
+    <string name="sleep_sound_rain">Lluvia</string>
+    <string name="sleep_sound_rain_roof">Lluvia en el techo</string>
+    <string name="sleep_sound_thunderstorm">Tormenta eléctrica</string>
+    <string name="sleep_sound_ocean">Olas del mar</string>
+    <string name="sleep_sound_campfire">Fogata</string>
+    <string name="sleep_sound_night">Ambiente nocturno</string>
+    <string name="sleep_sound_fan">Aire acondicionado</string>
+    <string name="sleep_sound_forest">Ambiente de bosque</string>
+    <string name="sleep_sound_river">Agua de río suave</string>
+    <string name="sleep_sound_white_noise">Ruido blanco</string>
+    <string name="sleep_sound_pink_noise">Ruido rosa</string>
+    <string name="sleep_sound_brown_noise">Ruido marrón</string>
+
+    <string name="sleep_credits_title">Créditos de sonidos</string>
+    <string name="sleep_credits_intro">Todos los sonidos para dormir vienen incluidos en la app, funcionan sin conexión y se publican bajo la licencia CC0 1.0 (Public Domain Dedication). Los bucles de ruido blanco, rosa y marrón se generaron localmente con ffmpeg anoisesrc.</string>
+    <string name="sleep_credits_creator">Creador: %1$s</string>
+    <string name="sleep_credits_license">Licencia: %1$s</string>
+    <string name="sleep_credits_source">Fuente: %1$s</string>
+    <string name="sleep_credits_modifications">Modificaciones: %1$s</string>
 </resources>

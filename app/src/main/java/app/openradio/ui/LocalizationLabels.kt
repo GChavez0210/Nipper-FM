@@ -16,6 +16,7 @@ import app.openradio.domain.MoodCollection
 import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackErrorReason
 import app.openradio.domain.PodcastTag
+import app.openradio.domain.SleepSound
 import app.openradio.domain.StreamFeed
 import java.text.Collator
 import java.text.Normalizer
@@ -366,3 +367,24 @@ fun podcastFeedErrorMessage(error: Throwable): UiMessage = when (error) {
     is FeedLoadException.MalformedFeed -> UiMessage.StringRes(R.string.podcasts_error_feed_malformed)
     else -> UiMessage.StringRes(R.string.podcasts_error_read_rss)
 }
+
+@StringRes
+fun sleepSoundTitleRes(id: String): Int? = when (id) {
+    "rain" -> R.string.sleep_sound_rain
+    "rain-roof" -> R.string.sleep_sound_rain_roof
+    "thunderstorm" -> R.string.sleep_sound_thunderstorm
+    "ocean" -> R.string.sleep_sound_ocean
+    "campfire" -> R.string.sleep_sound_campfire
+    "night" -> R.string.sleep_sound_night
+    "fan" -> R.string.sleep_sound_fan
+    "forest" -> R.string.sleep_sound_forest
+    "river" -> R.string.sleep_sound_river
+    "white-noise" -> R.string.sleep_sound_white_noise
+    "pink-noise" -> R.string.sleep_sound_pink_noise
+    "brown-noise" -> R.string.sleep_sound_brown_noise
+    else -> null
+}
+
+/** Localizes bundled sleep sound titles while keeping [SleepSound.id] and asset metadata intact. */
+fun localizedSleepSoundTitle(resources: Resources, sound: SleepSound): String =
+    sleepSoundTitleRes(sound.id)?.let(resources::getString) ?: sound.title
