@@ -17,6 +17,7 @@ import app.openradio.R
 import app.openradio.RadioApp
 import app.openradio.domain.PlaybackStatus
 import app.openradio.domain.Station
+import app.openradio.ui.formatWidgetSubtitle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -156,16 +157,8 @@ class RadioWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_root, openApp)
 
-            val title = station?.name ?: "Nipper FM"
-            val subtitle = when {
-                !trackTitle.isNullOrBlank() -> trackTitle
-                status == PlaybackStatus.Live -> "Live • ${station?.location?.ifEmpty { "On Air" } ?: "On Air"}"
-                status == PlaybackStatus.Buffering -> "Buffering…"
-                status == PlaybackStatus.Reconnecting -> "Reconnecting…"
-                status == PlaybackStatus.Unavailable -> "Stream unavailable"
-                station != null -> station.location.ifEmpty { "Ready to play" }
-                else -> "Tap to tune in"
-            }
+            val title = station?.name ?: context.getString(R.string.app_name)
+            val subtitle = formatWidgetSubtitle(context.resources, station, status, trackTitle)
             views.setTextViewText(R.id.widget_station_name, title)
             views.setTextViewText(R.id.widget_station_subtitle, subtitle)
 
@@ -173,6 +166,10 @@ class RadioWidgetProvider : AppWidgetProvider() {
             views.setImageViewResource(
                 R.id.widget_play_pause,
                 if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+            )
+            views.setContentDescription(
+                R.id.widget_play_pause,
+                context.getString(R.string.widget_play_pause_desc),
             )
 
             val toggleIntent = PendingIntent.getBroadcast(

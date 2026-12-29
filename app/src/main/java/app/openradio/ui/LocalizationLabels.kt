@@ -18,9 +18,11 @@ import app.openradio.domain.FeedLoadException
 import app.openradio.domain.MoodCollection
 import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackErrorReason
+import app.openradio.domain.PlaybackStatus
 import app.openradio.domain.PodcastTag
 import app.openradio.domain.SleepSound
 import app.openradio.domain.StartTab
+import app.openradio.domain.Station
 import app.openradio.domain.StreamFeed
 import app.openradio.ui.theme.Accent
 import app.openradio.ui.theme.AppearancePrefs
@@ -481,4 +483,61 @@ fun formatRoutineTime(
 ): String {
     val pattern = if (is24Hour) "HH:mm" else "h:mm a"
     return LocalTime.of(hour, minute).format(DateTimeFormatter.ofPattern(pattern, locale))
+}
+
+/**
+ * Resolves the display label for an Android Auto mood or genre folder while keeping the underlying
+ * [tag] / [app.openradio.playback.MediaIds.genre] unchanged. Matches [app.openradio.domain.GenreCatalog]
+ * precedence (moods first, then genres).
+ */
+fun carGenreDisplayLabel(resources: Resources, tag: String, fallback: String): String {
+    val mood = MoodCollection.entries.firstOrNull { it.tag.equals(tag, ignoreCase = true) }
+    if (mood != null) return resources.getString(mood.labelRes())
+    return genreDisplayLabel(resources, tag, fallback)
+}
+
+fun formatCarPodcastDate(
+    resources: Resources,
+    timestampMs: Long,
+    locale: Locale = Locale.getDefault(),
+    timeZone: TimeZone = TimeZone.getDefault(),
+): String {
+    val formatter = SimpleDateFormat(
+        resources.getString(R.string.car_podcast_date_pattern),
+        locale,
+    ).apply { this.timeZone = timeZone }
+    return formatter.format(Date(timestampMs))
+}
+
+fun formatCarDuration(resources: Resources, ms: Long): String {
+    val totalMin = (ms / 60_000L).coerceAtLeast(1L)
+    val h = totalMin / 60L
+    val m = totalMin % 60L
+    return if (h > 0L) {
+        resources.getString(R.string.car_duration_hours_minutes, h, m)
+    } else {
+        resources.getString(R.string.car_duration_minutes, m)
+    }
+}
+
+fun formatCarStationCount(resources: Resources, count: Int): String =
+    resources.getQuantityString(R.plurals.car_station_count, count, count)
+
+fun formatWidgetSubtitle(
+    resources: Resources,
+    station: Station?,
+    status: PlaybackStatus,
+    trackTitle: String?,
+): String = when {
+    !trackTitle.isNullOrBlank() -> trackTitle
+    status == PlaybackStatus.Live -> resources.getString(
+        R.string.widget_live_format,
+        station?.location?.ifEmpty { resources.getString(R.string.widget_on_air) }
+            ?: resources.getString(R.string.widget_on_air),
+    )
+    status == PlaybackStatus.Buffering -> resources.getString(R.string.playback_status_buffering)
+    status == PlaybackStatus.Reconnecting -> resources.getString(R.string.playback_status_reconnecting)
+    status == PlaybackStatus.Unavailable -> resources.getString(R.string.widget_stream_unavailable)
+    station != null -> station.location.ifEmpty { resources.getString(R.string.widget_ready_to_play) }
+    else -> resources.getString(R.string.widget_subtitle_default)
 }

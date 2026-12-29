@@ -655,4 +655,80 @@
     <string name="routines_days_required_hint">Selecciona al menos un día para guardar.</string>
     <string name="routines_wake_up_option">Rutina para despertar</string>
     <string name="routines_station">Emisora</string>
+
+    <!-- Cast route button accessibility (overrides media3-cast English-only strings) -->
+    <string name="media_route_button_connected">Cast. Conectado</string>
+    <string name="media_route_button_connecting">Cast. Conectando</string>
+    <string name="media_route_button_disconnected">Cast. Desconectado</string>
+
+    <!-- Audio output routes -->
+    <string name="audio_route_usb">Audio USB</string>
+    <string name="audio_route_headphones">Audífonos</string>
+    <string name="audio_route_phone_speaker">Altavoz del teléfono</string>
+
+    <!-- Playback fallbacks & shortcuts -->
+    <string name="playback_error_episode_generic">No se puede reproducir este episodio en este momento.</string>
+    <string name="playback_error_station_generic">No se puede reproducir esta emisora en este momento.</string>
+    <string name="msg_station_unavailable">Emisora no disponible.</string>
+    <string name="shortcut_station_fallback">Emisora</string>
+    <string name="shortcut_play_station">Reproducir %1$s</string>
+
+    <!-- Notification channels, routine notifications & media controls -->
+    <string name="notification_channel_sleep_timer_setup">Configuración del temporizador</string>
+    <string name="notification_open_sleep_timer_setup">Abrir configuración del temporizador</string>
+    <string name="notification_channel_listening_routines">Escucha programada</string>
+    <string name="routine_notification_alarm_title">Alarma con radio</string>
+    <string name="routine_notification_could_not_play">No se pudo reproducir %1$s</string>
+    <string name="action_stop">Detener</string>
+    <string name="media_action_add_favorite">Agregar a favoritos</string>
+    <string name="media_action_sleep_after_track">Detener al terminar esta canción. Abrir configuración del temporizador</string>
+    <string name="media_action_sleep_timer_on">Temporizador activado. Abrir configuración</string>
+    <string name="media_action_sleep_timer_off">Temporizador desactivado. Abrir configuración</string>
+
+    <!-- Android Auto actions, notices & browse labels -->
+    <string name="car_action_speed">Velocidad %1$s</string>
+    <string name="car_action_rewind_30s">Retroceder 30 s</string>
+    <string name="car_action_go_live">Volver a la transmisión en vivo</string>
+    <string name="car_action_surprise_me">Sorpréndeme</string>
+    <string name="car_error_station_unavailable">Emisora no disponible</string>
+    <string name="car_error_no_internet">Sin conexión a internet</string>
+    <string name="car_previous_station_fallback">la emisora anterior</string>
+    <string name="car_this_station_fallback">esta emisora</string>
+    <string name="car_notice_skipped_unavailable">Se omitió %1$s: no disponible</string>
+    <string name="car_notice_back_to_working">Emisora no disponible: volvimos a %1$s</string>
+    <string name="car_notice_could_not_play_pick_another">No se pudo reproducir %1$s. Toca Siguiente o Anterior, o elige otra emisora.</string>
+    <string name="car_notice_could_not_play_next_prev">No se pudo reproducir %1$s. Toca Siguiente o Anterior para elegir otra emisora.</string>
+    <string name="car_notice_no_internet_retry">Sin conexión a internet. Toca Reproducir para reintentar cuando vuelvas a conectarte.</string>
+    <string name="car_tab_home">Inicio</string>
+    <string name="car_tab_library">Biblioteca</string>
+    <string name="car_group_presets">Accesos directos del auto</string>
+    <string name="car_group_jump_back_in">Volver a escuchar</string>
+    <string name="car_group_collections">Colecciones</string>
+    <string name="car_group_top_shows">Programas populares</string>
+    <string name="car_group_browse_by_mood">Explorar por estado de ánimo</string>
+    <string name="car_group_countries">Países</string>
+    <string name="car_group_more">Más</string>
+    <string name="car_group_stations">Emisoras</string>
+    <string name="car_folder_all_favorites">Todos los favoritos</string>
+    <string name="car_folder_recents">Recientes</string>
+    <string name="car_folder_all_genres">Todos los géneros</string>
+    <string name="car_folder_all_countries">Todos los países</string>
+    <string name="car_surprise_me_subtitle">Reproduce una emisora nueva</string>
+    <string name="car_podcast_date_pattern">d MMM</string>
+    <string name="car_duration_hours_minutes">%1$d h %2$d min</string>
+    <string name="car_duration_minutes">%1$d min</string>
+    <plurals name="car_station_count">
+        <item quantity="one">%1$d emisora</item>
+        <item quantity="other">%1$d emisoras</item>
+    </plurals>
+
+    <!-- Widget & widget setup -->
+    <string name="widget_live_format">En vivo • %1$s</string>
+    <string name="widget_on_air">Al aire</string>
+    <string name="widget_stream_unavailable">Transmisión no disponible</string>
+    <string name="widget_ready_to_play">Listo para reproducir</string>
+    <string name="widget_setup_title">Accesos directos del widget</string>
+    <string name="widget_setup_subtitle">Elige hasta tres emisoras en el orden en que deben aparecer.</string>
+    <string name="widget_setup_use_car_presets">Usar accesos directos del auto</string>
+    <string name="widget_setup_save_presets">Guardar accesos directos</string>
 </resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phrases Assistant matches to the "play last station" feature in es-US (keeping English aliases too). -->
+    <string-array name="last_station_synonyms">
+        <item>última emisora</item>
+        <item>mi última emisora</item>
+        <item>mi radio</item>
+        <item>la radio</item>
+        <item>last station</item>
+        <item>my last station</item>
+        <item>my radio</item>
+        <item>the radio</item>
+    </string-array>
+</resources>

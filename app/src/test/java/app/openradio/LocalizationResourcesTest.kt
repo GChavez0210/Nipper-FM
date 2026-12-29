@@ -1,8 +1,13 @@
 package app.openradio
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
+import androidx.core.content.getSystemService
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.test.core.app.ApplicationProvider
 import app.openradio.domain.BackupCodec
 import app.openradio.domain.BackupPayload
@@ -16,25 +21,38 @@ import app.openradio.domain.FailureKind
 import app.openradio.domain.FavoriteSort
 import app.openradio.domain.FavoritesLayout
 import app.openradio.domain.FeedLoadException
+import app.openradio.domain.GenreCatalog
 import app.openradio.domain.MoodCollection
 import app.openradio.domain.PlaybackErrorClassifier
 import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackErrorKind
 import app.openradio.domain.PlaybackErrorReason
+import app.openradio.domain.PlaybackStatus
 import app.openradio.domain.PodcastTag
 import app.openradio.domain.SleepSound
 import app.openradio.domain.SleepSoundCatalog
 import app.openradio.domain.StartTab
+import app.openradio.domain.Station
 import app.openradio.domain.StreamFeed
+import app.openradio.playback.ListeningRoutineService
+import app.openradio.playback.MediaIds
+import app.openradio.playback.RadioService
 import app.openradio.playback.SessionKeys
+import app.openradio.playback.SleepSoundService
 import app.openradio.playback.putCastError
 import app.openradio.playback.readCastError
+import app.openradio.playback.syncExistingNotificationChannels
 import app.openradio.ui.UiMessage
+import app.openradio.ui.carGenreDisplayLabel
 import app.openradio.ui.countryDisplayName
 import app.openradio.ui.filterPickerOptions
+import app.openradio.ui.formatCarDuration
+import app.openradio.ui.formatCarPodcastDate
+import app.openradio.ui.formatCarStationCount
 import app.openradio.ui.formatHistoryTimestamp
 import app.openradio.ui.formatPodcastDate
 import app.openradio.ui.formatRoutineTime
+import app.openradio.ui.formatWidgetSubtitle
 import app.openradio.ui.genreDisplayLabel
 import app.openradio.ui.labelRes
 import app.openradio.ui.localizedAppearanceSummary
@@ -60,6 +78,7 @@ import java.util.Locale
 import java.util.TimeZone
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -954,6 +973,239 @@ class LocalizationResourcesTest {
         assertEquals("Copia de seguridad restaurada (se reemplazó la configuración).", UiMessage.StringRes(R.string.msg_backup_restored_replaced).resolve(esUs))
         assertEquals("Backup merged with your current setup.", UiMessage.StringRes(R.string.msg_backup_merged).resolve(en))
         assertEquals("Copia de seguridad combinada con tu configuración actual.", UiMessage.StringRes(R.string.msg_backup_merged).resolve(esUs))
+    }
+
+    @Test
+    fun batch7NotificationChannelsSyncAcrossLocaleChanges() {
+        val en = contextFor(Locale.US)
+        val esUs = contextFor(Locale.forLanguageTag("es-US"))
+        val nm = en.getSystemService<NotificationManager>()!!
+
+        nm.createNotificationChannel(
+            NotificationChannel(
+                DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID,
+                en.getString(androidx.media3.session.R.string.default_notification_channel_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                SleepSoundService.CHANNEL_ID,
+                en.getString(R.string.sleep_sounds_channel_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                RadioService.SLEEP_SETUP_CHANNEL,
+                en.getString(R.string.notification_channel_sleep_timer_setup),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                ListeningRoutineService.CHANNEL,
+                en.getString(R.string.notification_channel_listening_routines),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
+
+        assertEquals("Now playing", nm.getNotificationChannel(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID)!!.name)
+        assertEquals("Sleep sounds", nm.getNotificationChannel(SleepSoundService.CHANNEL_ID)!!.name)
+        assertEquals("Sleep timer setup", nm.getNotificationChannel(RadioService.SLEEP_SETUP_CHANNEL)!!.name)
+        assertEquals("Scheduled listening", nm.getNotificationChannel(ListeningRoutineService.CHANNEL)!!.name)
+
+        syncExistingNotificationChannels(esUs)
+        assertEquals("Está sonando", nm.getNotificationChannel(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID)!!.name)
+        assertEquals("Sonidos para dormir", nm.getNotificationChannel(SleepSoundService.CHANNEL_ID)!!.name)
+        assertEquals("Configuración del temporizador", nm.getNotificationChannel(RadioService.SLEEP_SETUP_CHANNEL)!!.name)
+        assertEquals("Escucha programada", nm.getNotificationChannel(ListeningRoutineService.CHANNEL)!!.name)
+
+        syncExistingNotificationChannels(en)
+        assertEquals("Now playing", nm.getNotificationChannel(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID)!!.name)
+        assertEquals("Sleep sounds", nm.getNotificationChannel(SleepSoundService.CHANNEL_ID)!!.name)
+        assertEquals("Sleep timer setup", nm.getNotificationChannel(RadioService.SLEEP_SETUP_CHANNEL)!!.name)
+        assertEquals("Scheduled listening", nm.getNotificationChannel(ListeningRoutineService.CHANNEL)!!.name)
+    }
+
+    @Test
+    fun batch7CarBrowseLabelsDatesDurationsAndIdsStayStable() {
+        val en = contextFor(Locale.US)
+        val esUs = contextFor(Locale.forLanguageTag("es-US"))
+        val esLocale = Locale.forLanguageTag("es-US")
+
+        // Moods and genres keep stable MediaIds and tags across locales while display labels localize.
+        val allGenres = (GenreCatalog.MOODS + GenreCatalog.GENRES).distinctBy { it.tag }
+        for (genre in allGenres) {
+            assertEquals("genre:${genre.tag}", MediaIds.genre(genre.tag))
+            assertEquals(genre.label, carGenreDisplayLabel(en.resources, genre.tag, genre.label))
+        }
+        assertEquals("Relax y ambiente", carGenreDisplayLabel(esUs.resources, "ambient", "Chill & Ambient"))
+        assertEquals("Jazz y soul", carGenreDisplayLabel(esUs.resources, "jazz", "Jazz & Soul"))
+        assertEquals("Latina", carGenreDisplayLabel(esUs.resources, "latin", "Latin"))
+        assertEquals("Deportes", carGenreDisplayLabel(esUs.resources, "sports", "Sports"))
+        assertEquals("Reggaeton", carGenreDisplayLabel(esUs.resources, "reggaeton", "Reggaeton"))
+
+        // Stable browse and action IDs never change.
+        assertEquals("root", MediaIds.ROOT)
+        assertEquals("presets", MediaIds.PRESETS)
+        assertEquals("playlists", MediaIds.PLAYLISTS)
+        assertEquals("podcasts", MediaIds.PODCASTS)
+        assertEquals("browse", MediaIds.BROWSE)
+        assertEquals("playlist_all", MediaIds.ALL_FAVORITES)
+        assertEquals("country:MX", MediaIds.country("MX"))
+        assertEquals("app.openradio.TOGGLE_FAVORITE", SessionKeys.CMD_TOGGLE_FAVORITE)
+        assertEquals("app.openradio.TIMESHIFT_GO_LIVE", SessionKeys.CMD_TIMESHIFT_GO_LIVE)
+
+        // Car station count plurals.
+        assertEquals("1 station", formatCarStationCount(en.resources, 1))
+        assertEquals("2 stations", formatCarStationCount(en.resources, 2))
+        assertEquals("1 emisora", formatCarStationCount(esUs.resources, 1))
+        assertEquals("2 emisoras", formatCarStationCount(esUs.resources, 2))
+
+        // Car podcast date uses day before month in Spanish and MMM d in English.
+        val utc = TimeZone.getTimeZone("UTC")
+        val cal = Calendar.getInstance(utc).apply { set(2026, Calendar.DECEMBER, 28, 12, 0, 0) }
+        assertEquals("Dec 28", formatCarPodcastDate(en.resources, cal.timeInMillis, Locale.US, utc))
+        val esDate = formatCarPodcastDate(esUs.resources, cal.timeInMillis, esLocale, utc)
+        assertTrue("Expected day before month in Spanish car date, got '$esDate'", esDate.startsWith("28 "))
+
+        // Car durations and time-left wording.
+        assertEquals("45 min", formatCarDuration(en.resources, 45 * 60_000L))
+        assertEquals("1h 15m", formatCarDuration(en.resources, 75 * 60_000L))
+        assertEquals("45 min", formatCarDuration(esUs.resources, 45 * 60_000L))
+        assertEquals("1 h 15 min", formatCarDuration(esUs.resources, 75 * 60_000L))
+        assertEquals("Tiempo restante: 15 min", esUs.getString(R.string.podcasts_time_left, "15 min"))
+
+        // Car actions, notices, and media controls.
+        assertEquals("Home", en.getString(R.string.car_tab_home))
+        assertEquals("Inicio", esUs.getString(R.string.car_tab_home))
+        assertEquals("Library", en.getString(R.string.car_tab_library))
+        assertEquals("Biblioteca", esUs.getString(R.string.car_tab_library))
+        assertEquals("Rewind 30s", en.getString(R.string.car_action_rewind_30s))
+        assertEquals("Retroceder 30 s", esUs.getString(R.string.car_action_rewind_30s))
+        assertEquals("Go live", en.getString(R.string.car_action_go_live))
+        assertEquals("Volver a la transmisión en vivo", esUs.getString(R.string.car_action_go_live))
+        assertEquals("Add to favorites", en.getString(R.string.media_action_add_favorite))
+        assertEquals("Agregar a favoritos", esUs.getString(R.string.media_action_add_favorite))
+        assertEquals("Sleep timer off. Open setup", en.getString(R.string.media_action_sleep_timer_off))
+        assertEquals("Temporizador desactivado. Abrir configuración", esUs.getString(R.string.media_action_sleep_timer_off))
+        assertEquals(
+            "Emisora no disponible: volvimos a KEXP",
+            esUs.getString(R.string.car_notice_back_to_working, "KEXP"),
+        )
+    }
+
+    @Test
+    fun batch7WidgetShortcutsTileCastButtonAndRoutesLocalize() {
+        val en = contextFor(Locale.US)
+        val esUs = contextFor(Locale.forLanguageTag("es-US"))
+        val stationNoLoc = Station("s1", "KEXP 90.3 FM", "https://example.com/kexp")
+        val stationWithLoc = stationNoLoc.copy(state = "WA", country = "US")
+
+        // Widget subtitles across playback states.
+        assertEquals("Miles Davis - So What", formatWidgetSubtitle(esUs.resources, stationNoLoc, PlaybackStatus.Live, "Miles Davis - So What"))
+        assertEquals("Live • On Air", formatWidgetSubtitle(en.resources, stationNoLoc, PlaybackStatus.Live, null))
+        assertEquals("En vivo • Al aire", formatWidgetSubtitle(esUs.resources, stationNoLoc, PlaybackStatus.Live, null))
+        assertEquals("En vivo • WA, US", formatWidgetSubtitle(esUs.resources, stationWithLoc, PlaybackStatus.Live, null))
+        assertEquals("Buffering…", formatWidgetSubtitle(en.resources, stationNoLoc, PlaybackStatus.Buffering, null))
+        assertEquals("Cargando…", formatWidgetSubtitle(esUs.resources, stationNoLoc, PlaybackStatus.Buffering, null))
+        assertEquals("Reconnecting…", formatWidgetSubtitle(en.resources, stationNoLoc, PlaybackStatus.Reconnecting, null))
+        assertEquals("Reconectando…", formatWidgetSubtitle(esUs.resources, stationNoLoc, PlaybackStatus.Reconnecting, null))
+        assertEquals("Stream unavailable", formatWidgetSubtitle(en.resources, stationNoLoc, PlaybackStatus.Unavailable, null))
+        assertEquals("Transmisión no disponible", formatWidgetSubtitle(esUs.resources, stationNoLoc, PlaybackStatus.Unavailable, null))
+        assertEquals("Ready to play", formatWidgetSubtitle(en.resources, stationNoLoc, PlaybackStatus.Paused, null))
+        assertEquals("Listo para reproducir", formatWidgetSubtitle(esUs.resources, stationNoLoc, PlaybackStatus.Paused, null))
+        assertEquals("Tap to tune in", formatWidgetSubtitle(en.resources, null, PlaybackStatus.None, null))
+        assertEquals("Toca para sintonizar", formatWidgetSubtitle(esUs.resources, null, PlaybackStatus.None, null))
+
+        // Widget setup.
+        assertEquals("Widget presets", en.getString(R.string.widget_setup_title))
+        assertEquals("Accesos directos del widget", esUs.getString(R.string.widget_setup_title))
+        assertEquals("Use car presets", en.getString(R.string.widget_setup_use_car_presets))
+        assertEquals("Usar accesos directos del auto", esUs.getString(R.string.widget_setup_use_car_presets))
+        assertEquals("Save presets", en.getString(R.string.widget_setup_save_presets))
+        assertEquals("Guardar accesos directos", esUs.getString(R.string.widget_setup_save_presets))
+
+        // Shortcuts and Assistant synonyms.
+        assertEquals("play_recent_dynamic", ShortcutPublisher.ID)
+        assertEquals("KEXP 90.3 FM", ShortcutPublisher.shortLabel(esUs, stationNoLoc))
+        assertEquals("Station", ShortcutPublisher.shortLabel(en, stationNoLoc.copy(name = "")))
+        assertEquals("Emisora", ShortcutPublisher.shortLabel(esUs, stationNoLoc.copy(name = "")))
+        assertEquals("Play KEXP 90.3 FM", ShortcutPublisher.longLabel(en, stationNoLoc))
+        assertEquals("Reproducir KEXP 90.3 FM", ShortcutPublisher.longLabel(esUs, stationNoLoc))
+        val enSynonyms = en.resources.getStringArray(R.array.last_station_synonyms).toList()
+        val esSynonyms = esUs.resources.getStringArray(R.array.last_station_synonyms).toList()
+        assertTrue(enSynonyms.contains("last station"))
+        assertTrue(esSynonyms.contains("última emisora"))
+        assertTrue(esSynonyms.contains("last station"))
+
+        // Quick Settings tile.
+        assertEquals("No station yet", en.getString(R.string.tile_no_station))
+        assertEquals("Aún no hay emisora", esUs.getString(R.string.tile_no_station))
+        assertEquals("Tap to play", en.getString(R.string.tile_tap_to_play))
+        assertEquals("Toca para reproducir", esUs.getString(R.string.tile_tap_to_play))
+
+        // Cast route button accessibility overrides.
+        assertEquals("Cast. Connected", en.getString(R.string.media_route_button_connected))
+        assertEquals("Cast. Connecting", en.getString(R.string.media_route_button_connecting))
+        assertEquals("Cast. Disconnected", en.getString(R.string.media_route_button_disconnected))
+        assertEquals("Cast. Conectado", esUs.getString(R.string.media_route_button_connected))
+        assertEquals("Cast. Conectando", esUs.getString(R.string.media_route_button_connecting))
+        assertEquals("Cast. Desconectado", esUs.getString(R.string.media_route_button_disconnected))
+
+        // Audio routes, fallback playback messages, and routine notifications.
+        assertEquals("Phone speaker", en.getString(R.string.audio_route_phone_speaker))
+        assertEquals("Altavoz del teléfono", esUs.getString(R.string.audio_route_phone_speaker))
+        assertEquals("Headphones", en.getString(R.string.audio_route_headphones))
+        assertEquals("Audífonos", esUs.getString(R.string.audio_route_headphones))
+        assertEquals("USB audio", en.getString(R.string.audio_route_usb))
+        assertEquals("Audio USB", esUs.getString(R.string.audio_route_usb))
+        assertEquals("This episode can't be played right now.", en.getString(R.string.playback_error_episode_generic))
+        assertEquals("No se puede reproducir este episodio en este momento.", esUs.getString(R.string.playback_error_episode_generic))
+        assertEquals("This station can't be played right now.", en.getString(R.string.playback_error_station_generic))
+        assertEquals("No se puede reproducir esta emisora en este momento.", esUs.getString(R.string.playback_error_station_generic))
+        assertEquals("Station unavailable.", en.getString(R.string.msg_station_unavailable))
+        assertEquals("Emisora no disponible.", esUs.getString(R.string.msg_station_unavailable))
+        assertEquals("Radio wake-up alarm", en.getString(R.string.routine_notification_alarm_title))
+        assertEquals("Alarma con radio", esUs.getString(R.string.routine_notification_alarm_title))
+        assertEquals("No se pudo reproducir KEXP", esUs.getString(R.string.routine_notification_could_not_play, "KEXP"))
+        assertEquals("Detener", esUs.getString(R.string.action_stop))
+    }
+
+    @Test
+    fun localeChangeDetectorIgnoresRotationAndDarkMode() {
+        val start = Configuration(contextFor(Locale.US).resources.configuration)
+        val detector = LocaleChangeDetector(start)
+        val rotatedDark = Configuration(start).apply {
+            orientation = Configuration.ORIENTATION_LANDSCAPE
+            uiMode = Configuration.UI_MODE_NIGHT_YES
+        }
+        assertFalse(detector.hasChanged(rotatedDark))
+
+        val spanish = Configuration(rotatedDark).apply { setLocale(Locale.forLanguageTag("es-US")) }
+        assertTrue(detector.hasChanged(spanish))
+        assertFalse(detector.hasChanged(spanish))
+        assertTrue(detector.hasChanged(start))
+    }
+
+    @Test
+    fun recentShortcutFollowsTheLanguageButIsNeverCreatedByARefresh() {
+        val en = contextFor(Locale.US)
+        val esUs = contextFor(Locale.forLanguageTag("es-US"))
+        val station = Station("s1", "KEXP 90.3 FM", "https://example.com/kexp")
+        fun recentLabels() = ShortcutManagerCompat.getDynamicShortcuts(en)
+            .filter { it.id == ShortcutPublisher.ID }
+            .map { it.longLabel.toString() }
+
+        ShortcutPublisher.refreshRecent(en, station)
+        assertEquals(emptyList<String>(), recentLabels())
+
+        ShortcutPublisher.reportPlayed(en, station)
+        assertEquals(listOf("Play KEXP 90.3 FM"), recentLabels())
+
+        ShortcutPublisher.refreshRecent(esUs, station)
+        assertEquals(listOf("Reproducir KEXP 90.3 FM"), recentLabels())
     }
 
     companion object {

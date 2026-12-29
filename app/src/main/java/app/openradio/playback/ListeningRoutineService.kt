@@ -135,17 +135,22 @@ class ListeningRoutineService : Service() {
 
     private fun showNotification(stationName: String, fallback: Boolean) {
         val manager = checkNotNull(getSystemService<NotificationManager>())
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Scheduled listening", NotificationManager.IMPORTANCE_LOW))
+        val channelName = getString(R.string.notification_channel_listening_routines)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, channelName, NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(
             this, 0, Intent(this, ListeningRoutineService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_radio)
-            .setContentTitle(if (fallback) "Radio wake-up alarm" else "Scheduled listening")
-            .setContentText(if (fallback) "Could not play $stationName" else stationName)
+            .setContentTitle(
+                if (fallback) getString(R.string.routine_notification_alarm_title) else channelName,
+            )
+            .setContentText(
+                if (fallback) getString(R.string.routine_notification_could_not_play, stationName) else stationName,
+            )
             .setOngoing(true)
-            .addAction(0, "Stop", stop)
+            .addAction(0, getString(R.string.action_stop), stop)
             .build()
         startForeground(NOTIFICATION_ID, notification)
     }
@@ -157,7 +162,7 @@ class ListeningRoutineService : Service() {
         super.onDestroy()
     }
 
-    private companion object {
+    internal companion object {
         const val CHANNEL = "listening_routines"
         const val ACTION_STOP = "app.openradio.action.STOP_LISTENING_ROUTINE"
         const val NOTIFICATION_ID = 8702

@@ -24,7 +24,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.openradio.R
 import app.openradio.RadioApp
 import app.openradio.domain.Station
 import app.openradio.ui.theme.AppearancePrefs
@@ -53,8 +55,11 @@ class WidgetSetupActivity : ComponentActivity() {
             NipperFmTheme(appearance) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(20.dp)) {
-                        Text("Widget presets", style = MaterialTheme.typography.headlineSmall)
-                        Text("Choose up to three stations in the order they should appear.")
+                        Text(
+                            stringResource(R.string.widget_setup_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                        Text(stringResource(R.string.widget_setup_subtitle))
                         LazyColumn(Modifier.weight(1f)) {
                             items(candidates, key = { it.id }) { station ->
                                 val position = selected.indexOf(station.id)
@@ -70,10 +75,12 @@ class WidgetSetupActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        TextButton(onClick = { save(id, null) }) { Text("Use car presets") }
+                        TextButton(onClick = { save(id, null) }) {
+                            Text(stringResource(R.string.widget_setup_use_car_presets))
+                        }
                         Button(onClick = {
                             save(id, selected.mapNotNull { chosen -> candidates.firstOrNull { it.id == chosen } })
-                        }) { Text("Save presets") }
+                        }) { Text(stringResource(R.string.widget_setup_save_presets)) }
                     }
                 }
             }

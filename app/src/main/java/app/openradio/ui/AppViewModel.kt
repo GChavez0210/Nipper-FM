@@ -248,7 +248,7 @@ class AppViewModel(
     fun playStationShortcut(stationId: String) {
         viewModelScope.launch {
             val station = repo.resolveForPlayback(stationId)
-            if (station != null) play(station) else showMessage("Station unavailable.")
+            if (station != null) play(station) else showMessage(R.string.msg_station_unavailable)
         }
     }
 

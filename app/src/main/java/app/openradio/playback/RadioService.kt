@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -105,6 +106,7 @@ import app.openradio.domain.Station
 import app.openradio.domain.StreamFeed
 import app.openradio.domain.StreamUrlPreference
 import app.openradio.domain.TimedMetadataSummary
+import app.openradio.LocaleChangeDetector
 import app.openradio.ShortcutPublisher
 import app.openradio.tile.LastStationTileService
 import java.util.concurrent.atomic.AtomicLong
@@ -122,8 +124,10 @@ import app.openradio.domain.VoiceMatch
 import app.openradio.domain.VoiceRequestParser
 import app.openradio.domain.VolumeTrim
 import app.openradio.domain.WheelStart
-import java.text.SimpleDateFormat
-import java.util.Date
+import app.openradio.ui.carGenreDisplayLabel
+import app.openradio.ui.formatCarDuration
+import app.openradio.ui.formatCarPodcastDate
+import app.openradio.ui.formatCarStationCount
 import java.util.Locale
 import app.openradio.widget.RadioWidgetProvider
 import com.google.common.collect.ImmutableList
@@ -277,6 +281,7 @@ class RadioService : MediaLibraryService() {
 
     /** What the session exposes: active player with artist, song, and cover art split out of stream metadata. */
     private lateinit var sessionPlayer: TrackInfoPlayer
+    private lateinit var localeChanges: LocaleChangeDetector
     private var session: MediaLibrarySession? = null
     private val artworkClient get() = container.artworkClient
     private val nowPlayingClient get() = container.nowPlayingClient
@@ -486,6 +491,7 @@ class RadioService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        localeChanges = LocaleChangeDetector(resources.configuration)
 
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(RadioBrowserClient.USER_AGENT)
@@ -782,6 +788,22 @@ class RadioService : MediaLibraryService() {
         if (!activePlayer.playWhenReady || activePlayer.mediaItemCount == 0) stopSelf()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!localeChanges.hasChanged(newConfig)) return
+        updateMediaButtons()
+        syncCarErrorPresentation()
+        updateWidget()
+        scope.launch {
+            notifyCarPlaylistsChanged(root = true)
+            notifyCarPodcastsChanged()
+            session?.notifyChildrenChanged(MediaIds.BROWSE, buildCarExploreChildren().size, null)
+        }
+    }
+
+    private fun currentLocale(): Locale =
+        resources.configuration.locales[0] ?: Locale.getDefault()
+
     override fun onDestroy() {
         // The service scope is about to be cancelled; persist usage & podcast progress on their own.
         val io = CoroutineScope(Dispatchers.IO)
@@ -891,11 +913,13 @@ class RadioService : MediaLibraryService() {
         val next = when {
             badSourceSkipJob?.isActive == true -> TrackInfoPlayer.CarErrorPresentation.Recovering
             carBadSourceFailedMessage != null -> TrackInfoPlayer.CarErrorPresentation.FailedNonBlocking(
-                if (isDeviceOnline()) "Station unavailable" else "No internet connection",
+                if (isDeviceOnline()) getString(R.string.car_error_station_unavailable)
+                else getString(R.string.car_error_no_internet),
             )
             reconnect.state.phase == RecoveryPhase.Reconnecting -> TrackInfoPlayer.CarErrorPresentation.Recovering
             reconnect.state.phase == RecoveryPhase.Failed -> TrackInfoPlayer.CarErrorPresentation.FailedNonBlocking(
-                if (isDeviceOnline()) "Station unavailable" else "No internet connection",
+                if (isDeviceOnline()) getString(R.string.car_error_station_unavailable)
+                else getString(R.string.car_error_no_internet),
             )
             else -> TrackInfoPlayer.CarErrorPresentation.None
         }
@@ -972,7 +996,7 @@ class RadioService : MediaLibraryService() {
                 skipsSoFar = badSourceAutoSkips,
                 lastWorkingMediaId = lastWorkingStation?.let { MediaIds.station(it.id) },
             )
-            val failedName = failedStation?.name ?: "Station"
+            val failedName = failedStation?.name ?: getString(R.string.shortcut_station_fallback)
             when (target) {
                 is BadSourceSkipTarget.QueueIndex -> {
                     badSourceAutoSkips++
@@ -987,19 +1011,19 @@ class RadioService : MediaLibraryService() {
                         "Skipped $failedName (${kind.name}); moving to $nextName",
                         failedStation,
                     )
-                    sendCarNotice("Skipped $failedName — unavailable")
+                    sendCarNotice(getString(R.string.car_notice_skipped_unavailable, failedName))
                     activePlayer.seekToDefaultPosition(target.index)
                     activePlayer.prepare()
                     activePlayer.play()
                 }
                 BadSourceSkipTarget.ReturnToLastWorking -> {
-                    val workingName = lastWorkingStation?.name ?: "previous station"
+                    val workingName = lastWorkingStation?.name ?: getString(R.string.car_previous_station_fallback)
                     logEvent(
                         "Auto-skip",
                         "Skipped $failedName (${kind.name}); returning to $workingName",
                         failedStation,
                     )
-                    sendCarNotice("Station unavailable — back to $workingName")
+                    sendCarNotice(getString(R.string.car_notice_back_to_working, workingName))
                     if (!returnToLastWorkingStation(autoSkip = true)) {
                         markCarBadSourceGiveUp(failedStation, failedName, kind)
                     }
@@ -1015,9 +1039,9 @@ class RadioService : MediaLibraryService() {
     private fun markCarBadSourceGiveUp(failedStation: Station?, failedName: String, kind: FailureKind) {
         val online = isDeviceOnline()
         val msg = if (online) {
-            "Couldn't play $failedName. Tap Next or Previous, or pick another station."
+            getString(R.string.car_notice_could_not_play_pick_another, failedName)
         } else {
-            "No internet connection. Tap Play to retry once online."
+            getString(R.string.car_notice_no_internet_retry)
         }
         carBadSourceFailedMessage = msg
         badSourceSkipJob = null
@@ -1043,11 +1067,11 @@ class RadioService : MediaLibraryService() {
                 station,
             )
             if (isCarSessionActive()) {
-                val stationName = station?.name ?: "this station"
+                val stationName = station?.name ?: getString(R.string.car_this_station_fallback)
                 val notice = if (online) {
-                    "Couldn't play $stationName. Tap Next or Previous for another station."
+                    getString(R.string.car_notice_could_not_play_next_prev, stationName)
                 } else {
-                    "No internet connection. Tap Play to retry once online."
+                    getString(R.string.car_notice_no_internet_retry)
                 }
                 sendCarNotice(notice)
             }
@@ -2017,7 +2041,9 @@ class RadioService : MediaLibraryService() {
         if (station != null) {
             val fav = station.id in favoriteIds
             buttons += CommandButton.Builder(if (fav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
-                .setDisplayName(if (fav) "Remove from favorites" else "Add to favorites")
+                .setDisplayName(
+                    getString(if (fav) R.string.favorites_remove_from_favorites else R.string.media_action_add_favorite),
+                )
                 .setSessionCommand(SessionCommand(SessionKeys.CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
                 // Keep overflow slots so Media3's platform MediaSessionCompat never masks out
                 // ACTION_SKIP_TO_PREVIOUS / ACTION_SKIP_TO_NEXT for Android Auto or Bluetooth.
@@ -2054,7 +2080,7 @@ class RadioService : MediaLibraryService() {
             val spd = activePlayer.playbackParameters.speed
             val speedLabel = if (spd == spd.toInt().toFloat()) "${spd.toInt()}x" else "${spd}x"
             buttons += CommandButton.Builder(CommandButton.ICON_PLAYBACK_SPEED)
-                .setDisplayName("Speed $speedLabel")
+                .setDisplayName(getString(R.string.car_action_speed, speedLabel))
                 .setSessionCommand(SessionCommand(SessionKeys.CMD_CYCLE_PODCAST_SPEED, Bundle.EMPTY))
                 .setSlots(CommandButton.SLOT_OVERFLOW)
                 .build()
@@ -2063,7 +2089,9 @@ class RadioService : MediaLibraryService() {
         if (station != null) {
             val fav = station.id in favoriteIds
             buttons += CommandButton.Builder(if (fav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
-                .setDisplayName(if (fav) "Remove from favorites" else "Add to favorites")
+                .setDisplayName(
+                    getString(if (fav) R.string.favorites_remove_from_favorites else R.string.media_action_add_favorite),
+                )
                 .setSessionCommand(SessionCommand(SessionKeys.CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
                 .setSlots(CommandButton.SLOT_OVERFLOW)
                 .build()
@@ -2071,7 +2099,7 @@ class RadioService : MediaLibraryService() {
             val (canRewind30s, behindLive) = carTimeShiftButtons()
             if (canRewind30s) {
                 buttons += CommandButton.Builder(CommandButton.ICON_SKIP_BACK_30)
-                    .setDisplayName("Rewind 30s")
+                    .setDisplayName(getString(R.string.car_action_rewind_30s))
                     .setSessionCommand(
                         SessionCommand(
                             SessionKeys.CMD_TIMESHIFT_SEEK_BACK,
@@ -2083,13 +2111,13 @@ class RadioService : MediaLibraryService() {
             }
             if (behindLive) {
                 buttons += CommandButton.Builder(CommandButton.ICON_RADIO)
-                    .setDisplayName("Go live")
+                    .setDisplayName(getString(R.string.car_action_go_live))
                     .setSessionCommand(SessionCommand(SessionKeys.CMD_TIMESHIFT_GO_LIVE, Bundle.EMPTY))
                     .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build()
             }
             buttons += CommandButton.Builder(CommandButton.ICON_SHUFFLE_ON)
-                .setDisplayName("Surprise me")
+                .setDisplayName(getString(R.string.car_action_surprise_me))
                 .setSessionCommand(SessionCommand(SessionKeys.CMD_SURPRISE_ME, Bundle.EMPTY))
                 .setSlots(CommandButton.SLOT_OVERFLOW)
                 .build()
@@ -2125,9 +2153,9 @@ class RadioService : MediaLibraryService() {
         if (sleepTimer.endsAtMs != null) R.drawable.ic_sleep_on else R.drawable.ic_sleep_off
 
     private fun sleepTimerLabel() = when {
-        sleepTimer.endOfTrack -> "Sleep after this track. Open sleep timer setup"
-        sleepTimer.endsAtMs != null -> "Sleep timer on. Open setup"
-        else -> "Sleep timer off. Open setup"
+        sleepTimer.endOfTrack -> getString(R.string.media_action_sleep_after_track)
+        sleepTimer.endsAtMs != null -> getString(R.string.media_action_sleep_timer_on)
+        else -> getString(R.string.media_action_sleep_timer_off)
     }
 
     private fun logEvent(
@@ -2192,13 +2220,17 @@ class RadioService : MediaLibraryService() {
         val notifications = getSystemService<NotificationManager>()
         if (notifications?.areNotificationsEnabled() == true) {
             notifications.createNotificationChannel(
-                NotificationChannel(SLEEP_SETUP_CHANNEL, "Sleep timer setup", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(
+                    SLEEP_SETUP_CHANNEL,
+                    getString(R.string.notification_channel_sleep_timer_setup),
+                    NotificationManager.IMPORTANCE_LOW,
+                ),
             )
             notifications.notify(
                 SLEEP_SETUP_NOTIFICATION_ID,
                 NotificationCompat.Builder(this, SLEEP_SETUP_CHANNEL)
                     .setSmallIcon(sleepTimerIcon())
-                    .setContentTitle("Open sleep timer setup")
+                    .setContentTitle(getString(R.string.notification_open_sleep_timer_setup))
                     .setContentIntent(sleepTimerIntent)
                     .setAutoCancel(true)
                     .setTimeoutAfter(30_000L)
@@ -2501,7 +2533,7 @@ class RadioService : MediaLibraryService() {
                 putInt(CarMediaExtras.CONTENT_STYLE_BROWSABLE_HINT, CarMediaExtras.CONTENT_STYLE_LIST_ITEM)
             }
             val rootParams = LibraryParams.Builder().setExtras(extras).build()
-            return Futures.immediateFuture(LibraryResult.ofItem(folder(rootId, "Nipper FM"), rootParams))
+            return Futures.immediateFuture(LibraryResult.ofItem(folder(rootId, getString(R.string.app_name)), rootParams))
         }
 
         override fun onGetChildren(
@@ -2522,26 +2554,26 @@ class RadioService : MediaLibraryService() {
                 parentId == MediaIds.ROOT -> listOf(
                     folder(
                         id = MediaIds.PRESETS,
-                        title = "Home",
+                        title = getString(R.string.car_tab_home),
                         playableTiles = tiles,
                         artworkUri = ArtworkContentProvider.tabIconUri("home"),
                     ),
                     folder(
                         id = MediaIds.PLAYLISTS,
-                        title = "Library",
+                        title = getString(R.string.car_tab_library),
                         browsableTiles = tiles,
                         artworkUri = ArtworkContentProvider.tabIconUri("library"),
                     ),
                     folder(
                         id = MediaIds.PODCASTS,
-                        title = "Podcasts",
+                        title = getString(R.string.nav_podcasts),
                         browsableTiles = true,
                         artworkUri = ArtworkContentProvider.tabIconUri("podcasts"),
                         mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS,
                     ),
                     folder(
                         id = MediaIds.BROWSE,
-                        title = "Explore",
+                        title = getString(R.string.nav_explore),
                         browsableTiles = true,
                         artworkUri = ArtworkContentProvider.tabIconUri("explore"),
                     ),
@@ -2568,7 +2600,7 @@ class RadioService : MediaLibraryService() {
                 parentId == MediaIds.COUNTRIES -> carCountryCodes().map { code ->
                     folder(
                         id = MediaIds.country(code),
-                        title = CountryNames.displayName(code),
+                        title = CountryNames.displayName(code, currentLocale()),
                         artworkUri = ArtworkContentProvider.countryTileUri(code),
                     )
                 }
@@ -2577,7 +2609,7 @@ class RadioService : MediaLibraryService() {
                     .map { g ->
                         folder(
                             id = MediaIds.genre(g.tag),
-                            title = g.label,
+                            title = carGenreDisplayLabel(resources, g.tag, g.label),
                             artworkUri = ArtworkContentProvider.genreTileUri(g.tag),
                         )
                     }
@@ -3053,22 +3085,23 @@ class RadioService : MediaLibraryService() {
         val presets = carPresetsNow()
         val favorites = favoritesNow().map { it.station }
         val topStations = presets.ifEmpty { favorites.take(6) }
-        val topGroup = if (presets.isNotEmpty()) "Car Presets" else "Favorites"
+        val topGroup = getString(if (presets.isNotEmpty()) R.string.car_group_presets else R.string.nav_favorites)
         topStations.forEach { st ->
             items += st.toMediaItem(playable = false, groupTitle = topGroup)
         }
 
         val shownIds = topStations.mapTo(HashSet()) { it.id }
+        val jumpBackIn = getString(R.string.car_group_jump_back_in)
         val recents = repo.recentsNow().filterNot { it.id in shownIds }.take(4)
         recents.forEach { st ->
-            items += st.toMediaItem(playable = false, groupTitle = "Jump Back In")
+            items += st.toMediaItem(playable = false, groupTitle = jumpBackIn)
         }
 
         val inProgress = podcastsRepo.recentProgress.first()
             .filter { !it.completed && it.positionMs > 0L }
             .take(2)
         inProgress.forEach { prog ->
-            items += progressToBrowseItem(prog, groupTitle = "Jump Back In")
+            items += progressToBrowseItem(prog, groupTitle = jumpBackIn)
         }
         return items
     }
@@ -3077,13 +3110,14 @@ class RadioService : MediaLibraryService() {
         val items = mutableListOf<MediaItem>()
         val favorites = favoritesNow()
         if (favorites.isNotEmpty()) {
+            val collectionsGroup = getString(R.string.car_group_collections)
             items += folder(
                 id = MediaIds.ALL_FAVORITES,
-                title = "All Favorites",
+                title = getString(R.string.car_folder_all_favorites),
                 playableTiles = tiles,
                 subtitle = stationCountSubtitle(favorites.size),
                 artworkUri = ArtworkContentProvider.playlistTileUri("all_favorites"),
-                groupTitle = "Collections",
+                groupTitle = collectionsGroup,
             )
             CarPlaylists.collectionNames(favorites).forEach { name ->
                 val count = CarPlaylists.collection(favorites, name).size
@@ -3093,26 +3127,29 @@ class RadioService : MediaLibraryService() {
                     playableTiles = tiles,
                     subtitle = stationCountSubtitle(count),
                     artworkUri = ArtworkContentProvider.playlistTileUri(name),
-                    groupTitle = "Collections",
+                    groupTitle = collectionsGroup,
                 )
             }
         }
+        val recentlyPlayedGroup = getString(R.string.favorites_recently_played)
         val recents = repo.recentsNow()
         recents.forEach { st ->
-            items += st.toMediaItem(playable = false, groupTitle = "Recently Played")
+            items += st.toMediaItem(playable = false, groupTitle = recentlyPlayedGroup)
         }
         return items
     }
 
     private suspend fun buildCarPodcastsChildren(): List<MediaItem> {
         val items = mutableListOf<MediaItem>()
+        val continueListeningGroup = getString(R.string.podcasts_continue_listening)
         val inProgress = podcastsRepo.recentProgress.first()
             .filter { !it.completed && it.positionMs > 0L }
             .take(5)
         inProgress.forEach { prog ->
-            items += progressToBrowseItem(prog, groupTitle = "Continue Listening")
+            items += progressToBrowseItem(prog, groupTitle = continueListeningGroup)
         }
 
+        val followingGroup = getString(R.string.podcasts_mode_following)
         val followed = podcastsRepo.followedShows.first()
         followed.forEach { show ->
             items += podcastShowFolder(
@@ -3120,7 +3157,7 @@ class RadioService : MediaLibraryService() {
                 title = show.title,
                 author = show.author,
                 artworkUrl = show.artworkUrl,
-                groupTitle = "Following",
+                groupTitle = followingGroup,
             )
         }
 
@@ -3140,6 +3177,7 @@ class RadioService : MediaLibraryService() {
                 loaded.orEmpty()
             }
         }
+        val topShowsGroup = getString(R.string.car_group_top_shows)
         topShows
             .filterNot { podcastsRepo.isFollowedKey(it.feedUrl, followedKeys) }
             .take(12)
@@ -3149,7 +3187,7 @@ class RadioService : MediaLibraryService() {
                     title = summary.title,
                     author = summary.author,
                     artworkUrl = summary.artworkUrl,
-                    groupTitle = "Top Shows",
+                    groupTitle = topShowsGroup,
                 )
             }
         return items
@@ -3169,7 +3207,7 @@ class RadioService : MediaLibraryService() {
         val feed = podcastsRepo.cachedFeed(feedUrl)
             ?: withTimeout(PODCAST_FEED_BROWSE_TIMEOUT_MS) { podcastsRepo.fetchFeed(feedUrl) }
         val progressMap = podcastsRepo.observeProgressForFeed(feed.canonicalFeedUrl).first()
-        val dateFormat = SimpleDateFormat("MMM d", Locale.getDefault())
+        val locale = currentLocale()
         return feed.episodes.take(CAR_LIST_SIZE).map { ep ->
             val prog = progressMap[ep.episodeId]
             val playback = PodcastEpisodePlayback(
@@ -3183,14 +3221,17 @@ class RadioService : MediaLibraryService() {
                 durationMs = ep.durationMs,
             )
             val subtitle = buildList {
-                if (ep.publishedAtMs > 0L) add(dateFormat.format(Date(ep.publishedAtMs)))
+                if (ep.publishedAtMs > 0L) add(formatCarPodcastDate(resources, ep.publishedAtMs, locale))
                 when {
-                    prog?.completed == true -> add("Played")
+                    prog?.completed == true -> add(getString(R.string.podcasts_episode_played))
                     prog != null && prog.positionMs > 0L -> {
                         val rem = (prog.effectiveDurationMs - prog.positionMs).coerceAtLeast(0L)
-                        add(if (rem > 0L) "${formatCarDuration(rem)} left" else formatCarDuration(ep.durationMs))
+                        add(
+                            if (rem > 0L) getString(R.string.podcasts_time_left, formatCarDuration(resources, rem))
+                            else formatCarDuration(resources, ep.durationMs),
+                        )
                     }
-                    ep.durationMs > 0L -> add(formatCarDuration(ep.durationMs))
+                    ep.durationMs > 0L -> add(formatCarDuration(resources, ep.durationMs))
                 }
             }.joinToString(" · ").ifEmpty { feed.show.title }
             playback.toMediaItem(
@@ -3314,39 +3355,43 @@ class RadioService : MediaLibraryService() {
 
     private suspend fun buildCarExploreChildren(): List<MediaItem> {
         val items = mutableListOf<MediaItem>()
-        items += surpriseMeItem(groupTitle = "Quick Play")
+        items += surpriseMeItem(groupTitle = getString(R.string.favorites_quick_play))
 
+        val moodGroup = getString(R.string.car_group_browse_by_mood)
         GenreCatalog.MOODS.forEach { mood ->
             items += folder(
                 id = MediaIds.genre(mood.tag),
-                title = mood.label,
+                title = carGenreDisplayLabel(resources, mood.tag, mood.label),
                 artworkUri = ArtworkContentProvider.moodTileUri(mood.tag),
-                groupTitle = "Browse by Mood",
+                groupTitle = moodGroup,
             )
         }
 
+        val locale = currentLocale()
+        val countriesGroup = getString(R.string.car_group_countries)
         carCountryCodes().take(8).forEach { code ->
             items += folder(
                 id = MediaIds.country(code),
-                title = CountryNames.displayName(code),
+                title = CountryNames.displayName(code, locale),
                 artworkUri = ArtworkContentProvider.countryTileUri(code),
-                groupTitle = "Countries",
+                groupTitle = countriesGroup,
             )
         }
 
+        val moreGroup = getString(R.string.car_group_more)
         items += folder(
             id = MediaIds.GENRES,
-            title = "All Genres",
+            title = getString(R.string.car_folder_all_genres),
             browsableTiles = true,
             artworkUri = ArtworkContentProvider.genreTileUri("genres"),
-            groupTitle = "More",
+            groupTitle = moreGroup,
         )
         items += folder(
             id = MediaIds.COUNTRIES,
-            title = "All Countries",
+            title = getString(R.string.car_folder_all_countries),
             browsableTiles = true,
             artworkUri = ArtworkContentProvider.countryTileUri("ALL"),
-            groupTitle = "More",
+            groupTitle = moreGroup,
         )
         return items
     }
@@ -3355,11 +3400,13 @@ class RadioService : MediaLibraryService() {
         val items = mutableListOf<MediaItem>()
         val stations = voiceCandidates(query)
         if (stations.isNotEmpty()) lastCarSearchStations = stations
+        val stationsGroup = getString(R.string.car_group_stations)
         stations.forEach { st ->
-            items += st.toMediaItem(playable = false, groupTitle = "Stations")
+            items += st.toMediaItem(playable = false, groupTitle = stationsGroup)
         }
         val clean = query.trim()
         if (clean.length >= 2) {
+            val podcastsGroup = getString(R.string.nav_podcasts)
             val matchingShows = podcastsRepo.followedShows.first().filter { show ->
                 show.title.contains(clean, ignoreCase = true) ||
                     show.author?.contains(clean, ignoreCase = true) == true
@@ -3370,7 +3417,7 @@ class RadioService : MediaLibraryService() {
                     title = show.title,
                     author = show.author,
                     artworkUrl = show.artworkUrl,
-                    groupTitle = "Podcasts",
+                    groupTitle = podcastsGroup,
                 )
             }
         }
@@ -3409,7 +3456,11 @@ class RadioService : MediaLibraryService() {
 
     private fun progressToBrowseItem(prog: EpisodeProgress, groupTitle: String): MediaItem {
         val rem = (prog.effectiveDurationMs - prog.positionMs).coerceAtLeast(0L)
-        val sub = if (rem > 0L) "${prog.showTitle} · ${formatCarDuration(rem)} left" else prog.showTitle
+        val sub = if (rem > 0L) {
+            "${prog.showTitle} · ${getString(R.string.podcasts_time_left, formatCarDuration(resources, rem))}"
+        } else {
+            prog.showTitle
+        }
         val ep = PodcastEpisodePlayback(
             feedUrl = prog.feedUrl,
             episodeId = prog.episodeId,
@@ -3429,14 +3480,15 @@ class RadioService : MediaLibraryService() {
         )
     }
 
-    private fun surpriseMeItem(groupTitle: String? = null): MediaItem =
-        MediaItem.Builder()
+    private fun surpriseMeItem(groupTitle: String? = null): MediaItem {
+        val title = getString(R.string.explore_chip_surprise_me)
+        return MediaItem.Builder()
             .setMediaId(MediaIds.SURPRISE_ME)
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle("Surprise Me")
-                    .setDisplayTitle("Surprise Me")
-                    .setSubtitle("Play a fresh station")
+                    .setTitle(title)
+                    .setDisplayTitle(title)
+                    .setSubtitle(getString(R.string.car_surprise_me_subtitle))
                     .setArtworkUri(ArtworkContentProvider.actionTileUri("surprise"))
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
@@ -3455,6 +3507,7 @@ class RadioService : MediaLibraryService() {
                     .build(),
             )
             .build()
+    }
 
     private fun podcastShowFolder(
         feedUrl: String,
@@ -3487,14 +3540,7 @@ class RadioService : MediaLibraryService() {
             .build()
 
     private fun stationCountSubtitle(count: Int): String =
-        if (count == 1) "1 station" else "$count stations"
-
-    private fun formatCarDuration(ms: Long): String {
-        val totalMin = (ms / 60_000L).coerceAtLeast(1L)
-        val h = totalMin / 60L
-        val m = totalMin % 60L
-        return if (h > 0L) "${h}h ${m}m" else "$m min"
-    }
+        formatCarStationCount(resources, count)
 
     /** Returns the browsable folder item for [mediaId], so [MediaLibrarySession.Callback.onSubscribe] accepts it. */
     private fun folderItem(mediaId: String, tiles: Boolean): MediaItem? {
@@ -3502,30 +3548,59 @@ class RadioService : MediaLibraryService() {
         val country = MediaIds.countryCode(mediaId)
         val tag = MediaIds.genreTag(mediaId)
         return when {
-            mediaId == MediaIds.ROOT -> folder(MediaIds.ROOT, "Nipper FM")
-            mediaId == MediaIds.RECENT_ROOT -> folder(MediaIds.RECENT_ROOT, "Nipper FM")
-            mediaId == MediaIds.PRESETS -> folder(MediaIds.PRESETS, "Home", playableTiles = tiles, artworkUri = ArtworkContentProvider.tabIconUri("home"))
-            mediaId == MediaIds.PLAYLISTS -> folder(MediaIds.PLAYLISTS, "Library", browsableTiles = tiles, artworkUri = ArtworkContentProvider.tabIconUri("library"))
+            mediaId == MediaIds.ROOT -> folder(MediaIds.ROOT, getString(R.string.app_name))
+            mediaId == MediaIds.RECENT_ROOT -> folder(MediaIds.RECENT_ROOT, getString(R.string.app_name))
+            mediaId == MediaIds.PRESETS -> folder(
+                MediaIds.PRESETS,
+                getString(R.string.car_tab_home),
+                playableTiles = tiles,
+                artworkUri = ArtworkContentProvider.tabIconUri("home"),
+            )
+            mediaId == MediaIds.PLAYLISTS -> folder(
+                MediaIds.PLAYLISTS,
+                getString(R.string.car_tab_library),
+                browsableTiles = tiles,
+                artworkUri = ArtworkContentProvider.tabIconUri("library"),
+            )
             mediaId == MediaIds.PODCASTS -> folder(
                 MediaIds.PODCASTS,
-                "Podcasts",
+                getString(R.string.nav_podcasts),
                 browsableTiles = true,
                 artworkUri = ArtworkContentProvider.tabIconUri("podcasts"),
                 mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS,
             )
             mediaId == MediaIds.ALL_FAVORITES -> folder(
                 MediaIds.ALL_FAVORITES,
-                "All Favorites",
+                getString(R.string.car_folder_all_favorites),
                 playableTiles = tiles,
                 artworkUri = ArtworkContentProvider.playlistTileUri("all_favorites"),
             )
-            mediaId == MediaIds.RECENTS -> folder(MediaIds.RECENTS, "Recents")
-            mediaId == MediaIds.BROWSE -> folder(MediaIds.BROWSE, "Explore", browsableTiles = true, artworkUri = ArtworkContentProvider.tabIconUri("explore"))
-            mediaId == MediaIds.COUNTRIES -> folder(MediaIds.COUNTRIES, "All Countries", browsableTiles = true, artworkUri = ArtworkContentProvider.countryTileUri("ALL"))
-            mediaId == MediaIds.GENRES -> folder(MediaIds.GENRES, "All Genres", browsableTiles = true, artworkUri = ArtworkContentProvider.genreTileUri("genres"))
+            mediaId == MediaIds.RECENTS -> folder(MediaIds.RECENTS, getString(R.string.car_folder_recents))
+            mediaId == MediaIds.BROWSE -> folder(
+                MediaIds.BROWSE,
+                getString(R.string.nav_explore),
+                browsableTiles = true,
+                artworkUri = ArtworkContentProvider.tabIconUri("explore"),
+            )
+            mediaId == MediaIds.COUNTRIES -> folder(
+                MediaIds.COUNTRIES,
+                getString(R.string.car_folder_all_countries),
+                browsableTiles = true,
+                artworkUri = ArtworkContentProvider.countryTileUri("ALL"),
+            )
+            mediaId == MediaIds.GENRES -> folder(
+                MediaIds.GENRES,
+                getString(R.string.car_folder_all_genres),
+                browsableTiles = true,
+                artworkUri = ArtworkContentProvider.genreTileUri("genres"),
+            )
             playlist != null -> folder(mediaId, playlist, playableTiles = tiles, artworkUri = ArtworkContentProvider.playlistTileUri(playlist))
-            country != null -> folder(mediaId, CountryNames.displayName(country), artworkUri = ArtworkContentProvider.countryTileUri(country))
-            tag != null -> folder(mediaId, GenreCatalog.labelFor(tag) ?: tag, artworkUri = ArtworkContentProvider.genreTileUri(tag))
+            country != null -> folder(mediaId, CountryNames.displayName(country, currentLocale()), artworkUri = ArtworkContentProvider.countryTileUri(country))
+            tag != null -> folder(
+                mediaId,
+                carGenreDisplayLabel(resources, tag, GenreCatalog.labelFor(tag) ?: tag),
+                artworkUri = ArtworkContentProvider.genreTileUri(tag),
+            )
             else -> null
         }
     }
@@ -3575,7 +3650,7 @@ class RadioService : MediaLibraryService() {
 
     companion object {
         internal const val SLEEP_SETUP_NOTIFICATION_ID = 8703
-        private const val SLEEP_SETUP_CHANNEL = "sleep_timer_setup"
+        internal const val SLEEP_SETUP_CHANNEL = "sleep_timer_setup"
         private const val STALE_PAUSE_MS = 30_000L
         private const val MAX_PAUSE_TIMESHIFT_MS = 75_000L
         private const val PODCAST_SEEK_BACK_MS = 15_000L

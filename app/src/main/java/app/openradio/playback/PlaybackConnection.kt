@@ -15,6 +15,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
+import app.openradio.R
 import app.openradio.domain.CastErrorDetail
 import app.openradio.domain.FailureKind
 import app.openradio.domain.OutputCapabilities
@@ -493,8 +494,10 @@ class PlaybackConnection(private val context: Context) {
             recoveryMax = extras.getInt(SessionKeys.EXTRA_MAX_ATTEMPTS, 0),
             errorMessage = detail?.message ?: extras.getString(SessionKeys.EXTRA_MESSAGE)
                 ?: if (status == PlaybackStatus.Unavailable) {
-                    if (podcast != null) "This episode can't be played right now."
-                    else "This station can't be played right now."
+                    context.getString(
+                        if (podcast != null) R.string.playback_error_episode_generic
+                        else R.string.playback_error_station_generic,
+                    )
                 } else {
                     null
                 },
@@ -585,10 +588,13 @@ class PlaybackConnection(private val context: Context) {
             fun has(vararg types: Int) = outputs.any { it.type in types }
             return when {
                 has(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) -> "Bluetooth"
-                has(AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET) -> "USB audio"
-                has(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET) -> "Headphones"
+                has(AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET) ->
+                    context.getString(R.string.audio_route_usb)
+                has(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET) ->
+                    context.getString(R.string.audio_route_headphones)
                 Build.VERSION.SDK_INT >= 31 && has(AudioDeviceInfo.TYPE_BLE_HEADSET) -> "Bluetooth LE"
-                has(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) -> "Phone speaker"
+                has(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) ->
+                    context.getString(R.string.audio_route_phone_speaker)
                 else -> null
             }
         }
