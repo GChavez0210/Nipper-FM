@@ -6,12 +6,21 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import app.openradio.R
+import app.openradio.domain.CastErrorDetail
+import app.openradio.domain.CastErrorReason
 import app.openradio.domain.Country
+import app.openradio.domain.DataUsageEstimator
 import app.openradio.domain.FavoriteSort
 import app.openradio.domain.MoodCollection
+import app.openradio.domain.PlaybackErrorDetail
+import app.openradio.domain.PlaybackErrorReason
+import app.openradio.domain.StreamFeed
 import java.text.Collator
 import java.text.Normalizer
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 private val combiningMarks = Regex("\\p{Mn}+")
 
@@ -29,6 +38,8 @@ sealed interface UiMessage {
         val args: List<Any> = emptyList(),
     ) : UiMessage
 
+    data class SwitchedFeed(val feed: StreamFeed) : UiMessage
+
     fun resolve(resources: Resources): String = when (this) {
         is Literal -> text
         is StringRes -> if (args.isEmpty()) {
@@ -41,6 +52,10 @@ sealed interface UiMessage {
         } else {
             resources.getQuantityString(resId, quantity, *args.toTypedArray())
         }
+        is SwitchedFeed -> resources.getString(
+            R.string.msg_switched_feed,
+            localizedFeedQualityBadge(resources, feed),
+        )
     }
 }
 
@@ -123,5 +138,165 @@ fun <T> filterPickerOptions(
     return options.filter { (label, value) ->
         normalizePickerQuery(label).contains(normalizedQuery) ||
             extraSearchText(value)?.let { normalizePickerQuery(it).contains(normalizedQuery) } == true
+    }
+}
+
+fun localizedHourlyDataUsage(resources: Resources, bitrateKbps: Int): String? {
+    val mb = DataUsageEstimator.estimateMbPerHour(bitrateKbps) ?: return null
+    return resources.getString(R.string.data_usage_hourly_mb, mb)
+}
+
+fun localizedFeedLabel(resources: Resources, feed: StreamFeed): String {
+    val base = when {
+        feed.isPrimary -> resources.getString(R.string.stream_feed_primary)
+        feed.alternateIndex != null -> resources.getString(R.string.stream_feed_alt, feed.alternateIndex)
+        else -> return feed.label
+    }
+    return if (feed.isFlac) {
+        resources.getString(R.string.stream_feed_hires_flac_format, base)
+    } else {
+        base
+    }
+}
+
+fun localizedFeedQualityBadge(resources: Resources, feed: StreamFeed): String {
+    val codec = when {
+        feed.isFlac -> "FLAC"
+        !feed.codec.isNullOrBlank() && !feed.codec.equals("UNKNOWN", ignoreCase = true) ->
+            feed.codec.uppercase(Locale.ROOT)
+        feed.isHls -> "HLS"
+        else -> resources.getString(R.string.stream_feed_generic_codec)
+    }
+    val br = if (feed.bitrateKbps > 0) " • ${feed.bitrateKbps} kbps" else ""
+    val usage = localizedHourlyDataUsage(resources, feed.bitrateKbps)?.let { " ($it)" }.orEmpty()
+    return "$codec$br$usage"
+}
+
+fun formatHistoryTimestamp(
+    resources: Resources,
+    timestampMs: Long,
+    locale: Locale = Locale.getDefault(),
+    timeZone: TimeZone = TimeZone.getDefault(),
+): String {
+    val formatter = SimpleDateFormat(
+        resources.getString(R.string.now_playing_history_date_pattern),
+        locale,
+    ).apply { this.timeZone = timeZone }
+    return formatter.format(Date(timestampMs))
+}
+
+data class LocalizedPlaybackError(
+    val title: String,
+    val message: String,
+    val actionLabel: String,
+)
+
+fun localizedPlaybackError(resources: Resources, detail: PlaybackErrorDetail): LocalizedPlaybackError =
+    when (detail.reason) {
+        PlaybackErrorReason.WifiOnlyBlocked -> {
+            val usage = detail.estimatedHourlyMb?.let { resources.getString(R.string.data_usage_hourly_mb, it) }
+                ?: detail.estimatedHourlyUsage
+            LocalizedPlaybackError(
+                title = resources.getString(R.string.playback_error_wifi_only_title),
+                message = if (usage != null) {
+                    resources.getString(R.string.playback_error_wifi_only_body_with_usage, usage)
+                } else {
+                    resources.getString(R.string.playback_error_wifi_only_body)
+                },
+                actionLabel = resources.getString(R.string.playback_error_wifi_only_action),
+            )
+        }
+        PlaybackErrorReason.LostConnectivity -> LocalizedPlaybackError(
+            title = resources.getString(R.string.playback_error_offline_title),
+            message = resources.getString(R.string.playback_error_offline_body),
+            actionLabel = resources.getString(R.string.playback_error_offline_action),
+        )
+        PlaybackErrorReason.PodcastNotFound -> LocalizedPlaybackError(
+            title = resources.getString(R.string.playback_error_podcast_not_found_title),
+            message = resources.getString(
+                R.string.playback_error_podcast_not_found_body,
+                detail.httpStatusCode ?: 404,
+            ),
+            actionLabel = resources.getString(R.string.action_retry),
+        )
+        PlaybackErrorReason.PodcastHttpError -> LocalizedPlaybackError(
+            title = resources.getString(R.string.playback_error_podcast_http_title),
+            message = resources.getString(
+                R.string.playback_error_podcast_http_body,
+                detail.httpStatusCode ?: 500,
+            ),
+            actionLabel = resources.getString(R.string.action_retry),
+        )
+        PlaybackErrorReason.PodcastUnreachable -> LocalizedPlaybackError(
+            title = resources.getString(R.string.playback_error_podcast_unreachable_title),
+            message = resources.getString(R.string.playback_error_podcast_unreachable_body),
+            actionLabel = resources.getString(R.string.action_retry),
+        )
+        PlaybackErrorReason.PodcastUnsupported -> LocalizedPlaybackError(
+            title = resources.getString(R.string.playback_error_podcast_unsupported_title),
+            message = resources.getString(R.string.playback_error_podcast_unsupported_body),
+            actionLabel = resources.getString(R.string.action_retry),
+        )
+        PlaybackErrorReason.PodcastStopped -> LocalizedPlaybackError(
+            title = resources.getString(R.string.playback_error_podcast_stopped_title),
+            message = resources.getString(R.string.playback_error_podcast_stopped_body),
+            actionLabel = resources.getString(R.string.action_retry),
+        )
+        PlaybackErrorReason.StationUnavailable -> LocalizedPlaybackError(
+            title = resources.getString(R.string.playback_error_station_unavailable_title),
+            message = resources.getString(R.string.playback_error_station_unavailable_body),
+            actionLabel = resources.getString(R.string.playback_error_retry_stream),
+        )
+        PlaybackErrorReason.StationUnsupported -> LocalizedPlaybackError(
+            title = resources.getString(R.string.playback_error_station_unsupported_title),
+            message = resources.getString(R.string.playback_error_station_unsupported_body),
+            actionLabel = resources.getString(R.string.playback_error_try_alternate_feed),
+        )
+        PlaybackErrorReason.StationInterrupted -> LocalizedPlaybackError(
+            title = resources.getString(R.string.playback_error_station_interrupted_title),
+            message = resources.getString(R.string.playback_error_station_interrupted_body),
+            actionLabel = resources.getString(R.string.action_retry),
+        )
+        null -> LocalizedPlaybackError(detail.title, detail.message, detail.actionLabel)
+    }
+
+fun localizedCastError(resources: Resources, error: CastErrorDetail): Pair<String, String> {
+    val reason = error.reason ?: return error.title to error.message
+    val target = error.targetName ?: resources.getString(R.string.cast_device_fallback)
+    val base = when (reason) {
+        CastErrorReason.SessionStartFailed ->
+            resources.getString(R.string.cast_error_connect_title, target) to
+                resources.getString(R.string.cast_error_connect_body, target)
+        CastErrorReason.HlsBlocked ->
+            resources.getString(R.string.cast_error_hls_title) to
+                resources.getString(R.string.cast_error_hls_body, target)
+        CastErrorReason.PlainHttpBlocked ->
+            resources.getString(R.string.cast_error_http_title) to
+                resources.getString(R.string.cast_error_http_body, target)
+        CastErrorReason.FormatNotSupported -> {
+            val codec = error.codecNote
+            resources.getString(R.string.cast_error_format_title) to if (codec != null) {
+                resources.getString(R.string.cast_error_format_body_with_codec, target, codec)
+            } else {
+                resources.getString(R.string.cast_error_format_body, target)
+            }
+        }
+        CastErrorReason.Unreachable ->
+            resources.getString(R.string.cast_error_unreachable_title) to resources.getString(
+                if (error.isPodcast) R.string.cast_error_unreachable_body_episode
+                else R.string.cast_error_unreachable_body_station,
+                target,
+            )
+        CastErrorReason.Generic ->
+            resources.getString(R.string.cast_error_generic_title, target) to resources.getString(
+                if (error.isPodcast) R.string.cast_error_generic_body_episode
+                else R.string.cast_error_generic_body_station,
+                target,
+            )
+    }
+    return if (error.restoredToPhone) {
+        base.first to "${base.second} ${resources.getString(R.string.cast_error_resumed_on_phone)}"
+    } else {
+        base
     }
 }

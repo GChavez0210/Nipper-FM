@@ -102,6 +102,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -117,6 +121,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.openradio.R
 import app.openradio.domain.CastErrorDetail
 import app.openradio.domain.DataUsageMath
 import app.openradio.domain.OnAirEntry
@@ -136,6 +141,11 @@ import app.openradio.playback.SignalInfo
 import app.openradio.playback.SongRecognizer
 import app.openradio.playback.SongRecognizerApp
 import app.openradio.ui.AppViewModel
+import app.openradio.ui.formatHistoryTimestamp
+import app.openradio.ui.localizedCastError
+import app.openradio.ui.localizedFeedLabel
+import app.openradio.ui.localizedFeedQualityBadge
+import app.openradio.ui.localizedPlaybackError
 import app.openradio.ui.components.FavoriteButton
 import app.openradio.ui.components.LiveAudioVisualizerPanel
 import app.openradio.ui.components.NeuDropdownSelector
@@ -153,8 +163,6 @@ import app.openradio.ui.theme.neuInset
 import app.openradio.ui.theme.neuRaised
 import app.openradio.ui.theme.rememberArtworkAmbientColor
 import app.openradio.ui.theme.tabular
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -241,11 +249,11 @@ fun NowPlayingScreen(
                 ) {
                     launched = SongRecognizer.launch(context, app)
                 }
-                if (!launched) vm.showMessage("Could not open ${app.label}")
+                if (!launched) vm.showMessage(R.string.msg_could_not_open_app, app.label)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                vm.showMessage("Could not open ${app.label}")
+                vm.showMessage(R.string.msg_could_not_open_app, app.label)
             } finally {
                 if (!launched) vm.playback.finishSongIdentification()
                 launchingRecognizer = false
@@ -365,7 +373,7 @@ fun NowPlayingScreen(
                     ) {
                         Icon(
                             Icons.Filled.KeyboardArrowDown,
-                            contentDescription = "Close Now Playing",
+                            contentDescription = stringResource(R.string.now_playing_close_desc),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(28.dp),
                         )
@@ -407,7 +415,7 @@ fun NowPlayingScreen(
                     ) {
                         Icon(
                             Icons.Filled.MoreVert,
-                            contentDescription = "More station options",
+                            contentDescription = stringResource(R.string.now_playing_more_station_options_desc),
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -510,29 +518,35 @@ fun NowPlayingScreen(
                     if (track != null) {
                         QuietActionPill(
                             icon = if (isCurrentBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            label = if (isCurrentBookmarked) "Saved" else "Save track",
+                            label = stringResource(
+                                if (isCurrentBookmarked) R.string.now_playing_saved else R.string.now_playing_save_track,
+                            ),
                             active = isCurrentBookmarked,
                             onClick = {
                                 if (currentBookmark != null) vm.toggleOnAirBookmark(currentBookmark.id)
                                 else vm.bookmarkCurrentTrack()
                             },
                         )
+                        val trackInfoLabel = stringResource(R.string.now_playing_track_info_label)
                         QuietActionPill(
                             icon = Icons.Filled.ContentCopy,
-                            label = "Copy",
+                            label = stringResource(R.string.now_playing_copy),
                             active = false,
                             onClick = {
-                                copyToClipboard(context, "$track — ${station.name}")
-                                vm.showMessage("Copied track info")
+                                copyToClipboard(context, trackInfoLabel, "$track — ${station.name}")
+                                vm.showMessage(R.string.msg_copied_track_info)
                             },
                         )
                     }
                     if (canIdentifySong) {
                         val singleRecognizer = recognizers.singleOrNull()
                         val chipLabel = when {
-                            track != null -> "Identify"
-                            singleRecognizer != null -> "Identify with ${singleRecognizer.label}"
-                            else -> "Identify song"
+                            track != null -> stringResource(R.string.now_playing_identify)
+                            singleRecognizer != null -> stringResource(
+                                R.string.now_playing_identify_with,
+                                singleRecognizer.label,
+                            )
+                            else -> stringResource(R.string.now_playing_identify_song)
                         }
                         QuietActionPill(
                             icon = Icons.Filled.MusicNote,
@@ -607,13 +621,13 @@ fun NowPlayingScreen(
                 PlaybackSkipButton(
                     icon = Icons.Filled.Replay30,
                     label = "-30s",
-                    contentDescription = if (ui.isCastingRemote) {
-                        "Live rewind is not available while casting"
-                    } else if (canRewind30s) {
-                        "Rewind 30 seconds"
-                    } else {
-                        "Rewind 30 seconds available once 30 seconds are buffered"
-                    },
+                    contentDescription = stringResource(
+                        when {
+                            ui.isCastingRemote -> R.string.now_playing_rewind_casting_unavailable
+                            canRewind30s -> R.string.now_playing_rewind_30s
+                            else -> R.string.now_playing_rewind_30s_buffering
+                        },
+                    ),
                     enabled = canRewind30s,
                     highlighted = false,
                     onClick = { vm.playback.seekBack(30_000L) },
@@ -628,8 +642,10 @@ fun NowPlayingScreen(
                 )
                 PlaybackSkipButton(
                     icon = Icons.Filled.Sensors,
-                    label = "Live",
-                    contentDescription = if (canReturnLive) "Return to live feed" else "Already at live feed",
+                    label = stringResource(R.string.now_playing_live),
+                    contentDescription = stringResource(
+                        if (canReturnLive) R.string.now_playing_return_live else R.string.now_playing_already_live,
+                    ),
                     enabled = canReturnLive,
                     highlighted = canReturnLive,
                     onClick = vm.playback::jumpToLive,
@@ -647,19 +663,19 @@ fun NowPlayingScreen(
             ) {
                 UtilityBarIcon(
                     icon = Icons.Filled.History,
-                    contentDescription = "Recently on air",
+                    contentDescription = stringResource(R.string.now_playing_recently_on_air_desc),
                     active = onAirHistory.isNotEmpty(),
                     onClick = { showOnAir = true },
                 )
                 UtilityBarIcon(
                     icon = Icons.Filled.GraphicEq,
-                    contentDescription = "Equalizer and volume trim",
+                    contentDescription = stringResource(R.string.now_playing_audio_controls_desc),
                     active = ui.volumeTrimDb != 0,
                     onClick = { showAudioSheet = true },
                 )
                 UtilityBarIcon(
                     icon = Icons.Filled.Tune,
-                    contentDescription = "Signal details and stream sources",
+                    contentDescription = stringResource(R.string.now_playing_signal_sources_desc),
                     active = false,
                     onClick = {
                         vm.loadAlternateFeeds(station)
@@ -673,7 +689,7 @@ fun NowPlayingScreen(
                 )
                 UtilityBarIcon(
                     icon = Icons.Filled.MoreHoriz,
-                    contentDescription = "More options",
+                    contentDescription = stringResource(R.string.now_playing_more_options_desc),
                     active = false,
                     onClick = { showMoreSheet = true },
                 )
@@ -704,7 +720,7 @@ fun NowPlayingScreen(
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 28.dp),
             ) {
-                Text("Sound for ${station.name}", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.now_playing_sound_for, station.name), style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(12.dp))
                 if (ui.outputCapabilities.canUseEqualizer) {
                     EqualizerPresetPicker(
@@ -712,11 +728,16 @@ fun NowPlayingScreen(
                         onSelect = { vm.setStationEq(station.id, it) },
                     )
                     TextButton(onClick = { vm.setStationEq(station.id, null) }, enabled = preset != null) {
-                        Text(if (preset == null) "Using global preset" else "Reset to global preset")
+                        Text(
+                            stringResource(
+                                if (preset == null) R.string.now_playing_using_global_preset
+                                else R.string.now_playing_reset_global_preset,
+                            ),
+                        )
                     }
                 } else {
                     Text(
-                        "Equalizer and volume trim are available on phone audio only.",
+                        stringResource(R.string.now_playing_audio_phone_only),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -757,18 +778,20 @@ fun NowPlayingScreen(
         }
     }
     if (showOnAir) {
+        val trackInfoLabel = stringResource(R.string.now_playing_track_info_label)
         ModalBottomSheet(onDismissRequest = { showOnAir = false }) {
             RecentlyOnAirSheet(
                 entries = onAirHistory,
                 onToggleBookmark = vm::toggleOnAirBookmark,
                 onCopy = { entry ->
-                    copyToClipboard(context, entry.copyText)
-                    vm.showMessage("Copied: ${entry.copyText}")
+                    copyToClipboard(context, trackInfoLabel, entry.copyText)
+                    vm.showMessage(R.string.msg_copied_entry, entry.copyText)
                 },
             )
         }
     }
     if (showMoreSheet) {
+        val shortcutPinFailed = stringResource(R.string.now_playing_shortcut_pin_failed)
         ModalBottomSheet(onDismissRequest = { showMoreSheet = false }) {
             Column(
                 Modifier
@@ -780,20 +803,23 @@ fun NowPlayingScreen(
                 Spacer(Modifier.height(10.dp))
                 MoreOptionRow(
                     icon = Icons.Filled.Image,
-                    title = "Station logo",
-                    subtitle = if (station.customLogoUrl != null) "Custom logo set" else "Set custom image or URL",
+                    title = stringResource(R.string.now_playing_station_logo),
+                    subtitle = stringResource(
+                        if (station.customLogoUrl != null) R.string.now_playing_custom_logo_set
+                        else R.string.now_playing_custom_logo_unset,
+                    ),
                     onClick = { showMoreSheet = false; showLogo = true },
                 )
                 MoreOptionRow(
                     icon = Icons.Filled.PushPin,
-                    title = "Add to home screen",
-                    subtitle = "Pin a direct launcher shortcut",
+                    title = stringResource(R.string.now_playing_add_home_screen),
+                    subtitle = stringResource(R.string.now_playing_add_home_screen_subtitle),
                     onClick = {
                         showMoreSheet = false
                         if (!app.openradio.ShortcutPublisher.pinStation(context, station)) {
                             android.widget.Toast.makeText(
                                 context,
-                                "This launcher could not pin the shortcut",
+                                shortcutPinFailed,
                                 android.widget.Toast.LENGTH_SHORT,
                             ).show()
                         }
@@ -802,8 +828,8 @@ fun NowPlayingScreen(
                 if (ui.sleepEndsAtMs > 0 && !ui.sleepAtEndOfTrack) {
                     MoreOptionRow(
                         icon = Icons.Outlined.Bedtime,
-                        title = "Extend sleep timer (+15 min)",
-                        subtitle = "Keep listening a bit longer",
+                        title = stringResource(R.string.now_playing_extend_sleep_timer),
+                        subtitle = stringResource(R.string.now_playing_extend_sleep_subtitle),
                         onClick = {
                             vm.playback.addSleepMinutes(15)
                             showMoreSheet = false
@@ -901,9 +927,9 @@ private fun UtilityBarSleepButton(
     val accent = MaterialTheme.colorScheme.primary
     val isActive = endsAtMs > 0 || atEndOfTrack
     val desc = when {
-        atEndOfTrack -> "Sleep after this track"
-        endsAtMs > 0 -> "Sleep timer, ${formatMinutes(remaining)} left"
-        else -> "Set sleep timer"
+        atEndOfTrack -> stringResource(R.string.now_playing_sleep_after_track_desc)
+        endsAtMs > 0 -> stringResource(R.string.now_playing_sleep_timer_left_desc, formatMinutes(remaining))
+        else -> stringResource(R.string.now_playing_set_sleep_timer_desc)
     }
     if (!isActive) {
         UtilityBarIcon(
@@ -931,7 +957,7 @@ private fun UtilityBarSleepButton(
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = if (atEndOfTrack) "Track" else formatMinutes(remaining),
+                text = if (atEndOfTrack) stringResource(R.string.mini_player_sleep_track) else formatMinutes(remaining),
                 style = MaterialTheme.typography.labelSmall.tabular(),
                 fontWeight = FontWeight.SemiBold,
                 color = accent,
@@ -977,14 +1003,13 @@ private fun SongRecognizerSheet(
             .padding(horizontal = 24.dp, vertical = 8.dp)
             .padding(bottom = 28.dp),
     ) {
-        Text("Identify song", style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.now_playing_identify_song), style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))
         Text(
-            if (isCastingRemote) {
-                "Audio is playing on your Cast device. Hold your phone near the speaker while the app listens."
-            } else {
-                "Nipper FM keeps playing briefly so the chosen app can listen."
-            },
+            stringResource(
+                if (isCastingRemote) R.string.now_playing_recognizer_cast_note
+                else R.string.now_playing_recognizer_local_note,
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1085,7 +1110,7 @@ private fun PodcastNowPlayingContent(
                     IconButton(onClick = onClose, modifier = Modifier.size(42.dp)) {
                         Icon(
                             Icons.Filled.KeyboardArrowDown,
-                            contentDescription = "Close Now Playing",
+                            contentDescription = stringResource(R.string.now_playing_close_desc),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(28.dp),
                         )
@@ -1177,7 +1202,10 @@ private fun PodcastNowPlayingContent(
                 FavoriteButton(
                     isFavorite = isFollowed,
                     name = episode.showTitle,
-                    description = if (isFollowed) "Unfollow ${episode.showTitle}" else "Follow ${episode.showTitle}",
+                    description = stringResource(
+                        if (isFollowed) R.string.now_playing_unfollow_show else R.string.now_playing_follow_show,
+                        episode.showTitle,
+                    ),
                 ) {
                     vm.podcasts.toggleFollowShow(
                         PodcastShow(
@@ -1226,7 +1254,7 @@ private fun PodcastNowPlayingContent(
             Spacer(Modifier.height(if (compactHeight) 10.dp else 20.dp))
             key(episode.feedUrl, episode.episodeId) {
                 PlaybackTimeline(
-                    description = "Podcast playback timeline",
+                    description = stringResource(R.string.now_playing_podcast_timeline),
                     progress = if (seekable) currentPos.toFloat() / duration else 0f,
                     endLabel = if (seekable) formatPodcastTime(duration) else "--:--",
                     enabled = seekable,
@@ -1245,7 +1273,7 @@ private fun PodcastNowPlayingContent(
                 PlaybackSkipButton(
                     icon = Icons.Filled.Replay,
                     label = "-15s",
-                    contentDescription = "Back 15 seconds",
+                    contentDescription = stringResource(R.string.now_playing_back_15s),
                     enabled = seekable && currentPos > 0L,
                     highlighted = false,
                     onClick = { vm.playback.seekBack(15_000L) },
@@ -1259,7 +1287,7 @@ private fun PodcastNowPlayingContent(
                 PlaybackSkipButton(
                     icon = Icons.Filled.Forward30,
                     label = "+30s",
-                    contentDescription = "Forward 30 seconds",
+                    contentDescription = stringResource(R.string.now_playing_forward_30s),
                     enabled = seekable && currentPos < duration,
                     highlighted = false,
                     onClick = { vm.playback.seekForward(30_000L) },
@@ -1298,10 +1326,13 @@ private fun formatPodcastTime(ms: Long): String {
 
 @Composable
 private fun BookmarkIcon(bookmarked: Boolean, modifier: Modifier = Modifier) {
+    val desc = stringResource(
+        if (bookmarked) R.string.now_playing_remove_saved_track else R.string.now_playing_save_track,
+    )
     Crossfade(
         targetState = bookmarked,
         modifier = modifier.semantics {
-            contentDescription = if (bookmarked) "Remove saved track" else "Save track"
+            contentDescription = desc
         },
         label = "Track bookmark",
     ) { selected ->
@@ -1314,9 +1345,9 @@ private fun BookmarkIcon(bookmarked: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-private fun copyToClipboard(context: Context, text: String) {
+private fun copyToClipboard(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText("Track info", text))
+    cm.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
 @Composable
@@ -1329,7 +1360,8 @@ private fun RecentlyOnAirSheet(
     val filtered = remember(entries, bookmarkedOnly) {
         if (bookmarkedOnly) entries.filter { it.isBookmarked } else entries
     }
-    val formatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+    val currentLocale = LocalLocale.current.platformLocale
+    val resources = LocalResources.current
 
     Column(
         Modifier
@@ -1339,14 +1371,24 @@ private fun RecentlyOnAirSheet(
     ) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Recently On Air", style = MaterialTheme.typography.titleLarge)
+            Text(
+                stringResource(R.string.now_playing_recently_on_air_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
             FilterChip(
                 selected = bookmarkedOnly,
                 onClick = { bookmarkedOnly = !bookmarkedOnly },
-                label = { Text("Saved tracks") },
+                label = {
+                    Text(
+                        stringResource(R.string.now_playing_saved_tracks),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         if (bookmarkedOnly) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
@@ -1360,7 +1402,9 @@ private fun RecentlyOnAirSheet(
 
         if (filtered.isEmpty()) {
             Text(
-                if (bookmarkedOnly) "No saved tracks yet." else "No tracks yet.",
+                stringResource(
+                    if (bookmarkedOnly) R.string.now_playing_no_saved_tracks else R.string.now_playing_no_tracks,
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 24.dp),
@@ -1382,7 +1426,7 @@ private fun RecentlyOnAirSheet(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                "${entry.stationName} · ${formatter.format(Date(entry.timestampMs))}",
+                                "${entry.stationName} · ${formatHistoryTimestamp(resources, entry.timestampMs, currentLocale)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1390,7 +1434,10 @@ private fun RecentlyOnAirSheet(
                         IconButton(onClick = { onCopy(entry) }) {
                             Icon(
                                 Icons.Filled.ContentCopy,
-                                contentDescription = "Copy track info for ${entry.trackTitle}",
+                                contentDescription = stringResource(
+                                    R.string.now_playing_copy_track_desc,
+                                    entry.trackTitle,
+                                ),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -1423,9 +1470,9 @@ private fun SleepButton(endsAtMs: Long, atEndOfTrack: Boolean, onClick: () -> Un
             Icon(
                 Icons.Outlined.Bedtime,
                 contentDescription = when {
-                    atEndOfTrack -> "Sleep after this track"
-                    endsAtMs > 0 -> "Sleep timer, ${formatMinutes(remaining)} left"
-                    else -> "Set sleep timer"
+                    atEndOfTrack -> stringResource(R.string.now_playing_sleep_after_track_desc)
+                    endsAtMs > 0 -> stringResource(R.string.now_playing_sleep_timer_left_desc, formatMinutes(remaining))
+                    else -> stringResource(R.string.now_playing_set_sleep_timer_desc)
                 },
                 tint = if (endsAtMs > 0) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(23.dp),
@@ -1433,9 +1480,9 @@ private fun SleepButton(endsAtMs: Long, atEndOfTrack: Boolean, onClick: () -> Un
         }
         Text(
             text = when {
-                atEndOfTrack -> "Track"
+                atEndOfTrack -> stringResource(R.string.mini_player_sleep_track)
                 endsAtMs > 0 -> formatMinutes(remaining)
-                else -> "Sleep"
+                else -> stringResource(R.string.nav_sleep)
             },
             style = MaterialTheme.typography.labelSmall.tabular(),
             color = if (endsAtMs > 0) accent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1455,7 +1502,7 @@ internal fun SleepTimerScreen(
     onOpenSleepSounds: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        NipperSubTopBar(title = "Sleep timer", onBack = onBack)
+        NipperSubTopBar(title = stringResource(R.string.sleep_timer_title), onBack = onBack)
         Spacer(Modifier.height(8.dp))
         SleepTimerSetup(
             vm = vm,
@@ -1512,7 +1559,7 @@ internal fun UnifiedSleepTimerSheetContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (showTitle) {
-            Text("Sleep timer", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.sleep_timer_title), style = MaterialTheme.typography.titleLarge)
         }
 
         if (active) {
@@ -1520,7 +1567,7 @@ internal fun UnifiedSleepTimerSheetContent(
             val hrs = totalSec / 3600
             val mins = (totalSec % 3600) / 60
             val secs = totalSec % 60
-            val clockText = if (atEndOfTrack) "End of track"
+            val clockText = if (atEndOfTrack) stringResource(R.string.sleep_timer_end_of_track)
             else if (hrs > 0) "%d:%02d:%02d".format(hrs, mins, secs)
             else "%02d:%02d".format(mins, secs)
 
@@ -1531,8 +1578,11 @@ internal fun UnifiedSleepTimerSheetContent(
                 textAlign = TextAlign.Center,
             )
             Text(
-                if (atEndOfTrack) "Stops when the title changes (up to ${SleepTimer.END_OF_TRACK_CAP_MINUTES} min)."
-                else "Audio fades out smoothly before stopping.",
+                if (atEndOfTrack) {
+                    stringResource(R.string.sleep_timer_end_of_track_note, SleepTimer.END_OF_TRACK_CAP_MINUTES)
+                } else {
+                    stringResource(R.string.sleep_timer_fade_active_note)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -1545,17 +1595,17 @@ internal fun UnifiedSleepTimerSheetContent(
                     OutlinedButton(
                         onClick = onExtend15,
                         modifier = Modifier.weight(1f),
-                    ) { Text("+15 min") }
+                    ) { Text(stringResource(R.string.sleep_timer_plus_15_min)) }
                 }
                 FilledTonalButton(
                     onClick = onTurnOff,
                     modifier = Modifier.weight(1f),
-                ) { Text("Turn off") }
+                ) { Text(stringResource(R.string.sleep_timer_turn_off)) }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         } else {
             Text(
-                "Audio fades out gently before playback stops.",
+                stringResource(R.string.sleep_timer_fade_idle_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -1577,7 +1627,7 @@ internal fun UnifiedSleepTimerSheetContent(
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Text(
-                        "${m}m",
+                        stringResource(R.string.sleep_timer_pill_minutes, m),
                         style = MaterialTheme.typography.labelLarge.tabular(),
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
@@ -1586,19 +1636,25 @@ internal fun UnifiedSleepTimerSheetContent(
             }
         }
 
+        val minutesStateDesc = pluralStringResource(R.plurals.sleep_timer_minutes_desc, minutes, minutes)
         Slider(
             value = index.toFloat(),
             onValueChange = { index = it.roundToInt() },
             valueRange = 0f..SLEEP_STEPS.lastIndex.toFloat(),
             steps = SLEEP_STEPS.size - 2,
-            modifier = Modifier.fillMaxWidth().semantics { stateDescription = "$minutes minutes" },
+            modifier = Modifier.fillMaxWidth().semantics { stateDescription = minutesStateDesc },
         )
 
         FilledTonalButton(
             onClick = { onStartMinutes(minutes) },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (active) "Set to $minutes min" else "Start $minutes min timer")
+            Text(
+                stringResource(
+                    if (active) R.string.sleep_timer_set_minutes else R.string.sleep_timer_start_minutes,
+                    minutes,
+                ),
+            )
         }
 
         if (onStopAfterTrack != null) {
@@ -1607,11 +1663,11 @@ internal fun UnifiedSleepTimerSheetContent(
                 enabled = canStopAfterTrack && !atEndOfTrack,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Stop after this track")
+                Text(stringResource(R.string.sleep_timer_stop_after_track))
             }
             if (!canStopAfterTrack) {
                 Text(
-                    "This station isn't sending track titles.",
+                    stringResource(R.string.sleep_timer_no_track_titles),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1620,7 +1676,7 @@ internal fun UnifiedSleepTimerSheetContent(
 
         if (onOpenSleepSounds != null) {
             TextButton(onClick = onOpenSleepSounds) {
-                Text("Open sleep sounds")
+                Text(stringResource(R.string.sleep_timer_open_sleep_sounds))
             }
         }
     }
@@ -1669,7 +1725,7 @@ private fun VolumeTrimSection(stationName: String, trimDb: Int, onChange: (Int) 
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("Volume trim", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.now_playing_volume_trim), style = MaterialTheme.typography.titleMedium)
             }
             Text(
                 VolumeTrim.label(value),
@@ -1680,7 +1736,7 @@ private fun VolumeTrimSection(stationName: String, trimDb: Int, onChange: (Int) 
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            "Remembered for $stationName. Cuts lower volume; boosts add gain.",
+            stringResource(R.string.now_playing_volume_trim_hint, stationName),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(),
@@ -1696,7 +1752,9 @@ private fun VolumeTrimSection(stationName: String, trimDb: Int, onChange: (Int) 
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(VolumeTrim.label(VolumeTrim.MIN_DB), style = MaterialTheme.typography.labelSmall.tabular())
-            TextButton(onClick = { value = 0; onChange(0) }, enabled = value != 0) { Text("Reset 0 dB") }
+            TextButton(onClick = { value = 0; onChange(0) }, enabled = value != 0) {
+                Text(stringResource(R.string.now_playing_reset_zero_db))
+            }
             Text(VolumeTrim.label(VolumeTrim.MAX_DB), style = MaterialTheme.typography.labelSmall.tabular())
         }
     }
@@ -1709,6 +1767,7 @@ private fun PlaybackErrorCard(
     onOtherFeeds: (() -> Unit)?,
 ) {
     val err = MaterialTheme.colorScheme.error
+    val localized = localizedPlaybackError(LocalResources.current, detail)
     Column(
         Modifier
             .fillMaxWidth()
@@ -1728,19 +1787,21 @@ private fun PlaybackErrorCard(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text(detail.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = err)
+            Text(localized.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = err)
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            detail.message,
+            localized.message,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalButton(onClick = onAction) { Text(detail.actionLabel) }
-            if (onOtherFeeds != null) OutlinedButton(onClick = onOtherFeeds) { Text("Other feeds") }
+            FilledTonalButton(onClick = onAction) { Text(localized.actionLabel) }
+            if (onOtherFeeds != null) OutlinedButton(onClick = onOtherFeeds) {
+                Text(stringResource(R.string.now_playing_other_feeds))
+            }
         }
     }
 }
@@ -1748,18 +1809,19 @@ private fun PlaybackErrorCard(
 @Composable
 private fun StreamSourceSheet(feeds: List<StreamFeed>, currentUrl: String, onPick: (StreamFeed) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
+    val resources = LocalResources.current
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 8.dp),
     ) {
-        Text("Stream sources", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.now_playing_stream_sources), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         if (feeds.isEmpty()) {
             Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("Looking for alternate feeds…", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.now_playing_looking_alternate_feeds), style = MaterialTheme.typography.bodyMedium)
             }
         } else {
             feeds.forEach { feed ->
@@ -1774,24 +1836,24 @@ private fun StreamSourceSheet(feeds: List<StreamFeed>, currentUrl: String, onPic
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            feed.label,
+                            localizedFeedLabel(resources, feed),
                             style = MaterialTheme.typography.titleSmall,
                             color = if (active) accent else MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            feed.qualityBadge,
+                            localizedFeedQualityBadge(resources, feed),
                             style = MaterialTheme.typography.bodySmall.tabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (active) Text("Selected", style = MaterialTheme.typography.labelMedium, color = accent)
+                    if (active) Text(stringResource(R.string.now_playing_feed_selected), style = MaterialTheme.typography.labelMedium, color = accent)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             }
             if (feeds.size == 1) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "No alternate feeds found for this station.",
+                    stringResource(R.string.now_playing_no_alternate_feeds),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1843,6 +1905,7 @@ internal fun LiveSeekControls(
     onSeek: (Float) -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val liveLabel = stringResource(R.string.now_playing_live)
     val p = pos
     if (p == null) {
         if (showBuildingBuffer) {
@@ -1857,13 +1920,13 @@ internal fun LiveSeekControls(
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        "Live",
+                        liveLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = accent,
                     )
                     Text(
-                        "Building buffer…",
+                        stringResource(R.string.now_playing_building_buffer),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1875,14 +1938,18 @@ internal fun LiveSeekControls(
 
     val window = p.windowMs.coerceAtLeast(1L)
     PlaybackTimeline(
-        description = "Live rewind timeline",
+        description = stringResource(R.string.now_playing_live_rewind_timeline),
         progress = p.positionMs.toFloat() / window,
-        endLabel = if (p.fromDeviceBuffer) "Buffered ${formatMinutes(p.windowMs)}" else "Live window ${formatMinutes(p.windowMs)}",
+        endLabel = stringResource(
+            if (p.fromDeviceBuffer) R.string.now_playing_buffered_window else R.string.now_playing_live_window,
+            formatMinutes(p.windowMs),
+        ),
+        highlightPositionText = liveLabel,
         onSeek = onSeek,
     ) { preview ->
         val behindMs = preview?.let { ((1f - it) * window).toLong() } ?: p.behindLiveMs
         val atLiveEdge = if (preview == null) p.atLiveEdge else behindMs < 2_000L
-        if (atLiveEdge) "Live" else "-${formatMinutes(behindMs)}"
+        if (atLiveEdge) liveLabel else "-${formatMinutes(behindMs)}"
     }
 }
 
@@ -1892,6 +1959,7 @@ private fun PlaybackTimeline(
     progress: Float,
     endLabel: String,
     enabled: Boolean = true,
+    highlightPositionText: String? = null,
     onSeek: (Float) -> Unit,
     positionLabel: (Float?) -> String,
 ) {
@@ -1970,7 +2038,7 @@ private fun PlaybackTimeline(
                 shownPosition,
                 style = MaterialTheme.typography.labelSmall.tabular(),
                 fontWeight = FontWeight.SemiBold,
-                color = if (shownPosition == "Live") accent else MaterialTheme.colorScheme.onSurface,
+                color = if (highlightPositionText != null && shownPosition == highlightPositionText) accent else MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 endLabel,
@@ -1986,17 +2054,29 @@ private fun SignalSheet(vm: AppViewModel) {
     var info by remember { mutableStateOf(SignalInfo()) }
     LaunchedEffect(Unit) { while (true) { info = vm.playback.signalSnapshot(); delay(1_000) } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
-        Text("Signal details", style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.now_playing_signal_details), style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(10.dp))
-        SignalRow("Codec", info.codec)
+        SignalRow(stringResource(R.string.now_playing_signal_codec), info.codec)
         SignalRow(
-            "Bitrate",
-            info.bitrateKbps?.let { "$it kbps" + if (info.bitrateFromDirectory) " (directory)" else "" },
+            stringResource(R.string.now_playing_signal_bitrate),
+            info.bitrateKbps?.let {
+                stringResource(
+                    if (info.bitrateFromDirectory) R.string.now_playing_signal_bitrate_directory
+                    else R.string.now_playing_signal_bitrate_value,
+                    it,
+                )
+            },
         )
-        SignalRow("Buffer", info.bufferedMs?.let { "%.1f s".format(it / 1000.0) })
-        SignalRow("Output", info.route)
+        SignalRow(
+            stringResource(R.string.now_playing_signal_buffer),
+            info.bufferedMs?.let { stringResource(R.string.now_playing_signal_buffer_seconds, it / 1000.0) },
+        )
+        SignalRow(stringResource(R.string.now_playing_signal_output), info.route)
         val ui by vm.playback.state.collectAsState()
-        SignalRow("Data this session", ui.sessionBytes.takeIf { it > 0 }?.let(DataUsageMath::format) ?: "—")
+        SignalRow(
+            stringResource(R.string.now_playing_signal_data_session),
+            ui.sessionBytes.takeIf { it > 0 }?.let(DataUsageMath::format) ?: "—",
+        )
     }
 }
 
@@ -2004,7 +2084,11 @@ private fun SignalSheet(vm: AppViewModel) {
 private fun SignalRow(label: String, value: String?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value ?: "Unavailable", style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.Medium)
+        Text(
+            value ?: stringResource(R.string.playback_status_unavailable),
+            style = MaterialTheme.typography.bodyMedium.tabular(),
+            fontWeight = FontWeight.Medium,
+        )
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 }
@@ -2016,6 +2100,7 @@ private fun CastRemoteBanner(
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val targetName = deviceName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.cast_device_fallback)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -2039,7 +2124,7 @@ private fun CastRemoteBanner(
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(
-                    "Casting to ${deviceName?.takeIf { it.isNotBlank() } ?: "Cast device"}",
+                    stringResource(R.string.cast_banner_casting_to, targetName),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
@@ -2047,7 +2132,7 @@ private fun CastRemoteBanner(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "Receiver handles playback directly",
+                    stringResource(R.string.cast_banner_receiver_handles),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2058,7 +2143,7 @@ private fun CastRemoteBanner(
             onClick = onDisconnect,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         ) {
-            Text("Disconnect", style = MaterialTheme.typography.labelMedium, color = accent)
+            Text(stringResource(R.string.cast_action_disconnect), style = MaterialTheme.typography.labelMedium, color = accent)
         }
     }
 }
@@ -2072,6 +2157,7 @@ private fun CastErrorCard(
     modifier: Modifier = Modifier,
 ) {
     val errColor = MaterialTheme.colorScheme.error
+    val (title, message) = localizedCastError(LocalResources.current, error)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -2087,7 +2173,7 @@ private fun CastErrorCard(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                error.title,
+                title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = errColor,
@@ -2095,7 +2181,7 @@ private fun CastErrorCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            error.message,
+            message,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -2109,7 +2195,7 @@ private fun CastErrorCard(
                     onClick = onPlayOnPhone,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text("Play on phone", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.cast_action_play_on_phone), style = MaterialTheme.typography.labelSmall)
                 }
             }
             if (error.canTryAlternateFeed && onTryAlternateFeed != null) {
@@ -2117,14 +2203,14 @@ private fun CastErrorCard(
                     onClick = onTryAlternateFeed,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text("Alternate feed", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.cast_action_alternate_feed), style = MaterialTheme.typography.labelSmall)
                 }
             }
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                Text("Dismiss", style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.action_dismiss), style = MaterialTheme.typography.labelSmall)
             }
         }
     }

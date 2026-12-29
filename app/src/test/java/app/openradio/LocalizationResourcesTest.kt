@@ -2,20 +2,41 @@ package app.openradio
 
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
+import app.openradio.domain.CastErrorDetail
+import app.openradio.domain.CastErrorReason
+import app.openradio.domain.CastFailureClassifier
 import app.openradio.domain.Country
+import app.openradio.domain.FailureKind
 import app.openradio.domain.FavoriteSort
 import app.openradio.domain.MoodCollection
+import app.openradio.domain.PlaybackErrorClassifier
+import app.openradio.domain.PlaybackErrorDetail
+import app.openradio.domain.PlaybackErrorKind
+import app.openradio.domain.PlaybackErrorReason
+import app.openradio.domain.StreamFeed
+import app.openradio.playback.SessionKeys
+import app.openradio.playback.putCastError
+import app.openradio.playback.readCastError
 import app.openradio.ui.UiMessage
 import app.openradio.ui.countryDisplayName
 import app.openradio.ui.filterPickerOptions
+import app.openradio.ui.formatHistoryTimestamp
 import app.openradio.ui.genreDisplayLabel
 import app.openradio.ui.labelRes
+import app.openradio.ui.localizedCastError
+import app.openradio.ui.localizedFeedLabel
+import app.openradio.ui.localizedFeedQualityBadge
+import app.openradio.ui.localizedPlaybackError
 import app.openradio.ui.sortedCountriesForDisplay
 import java.io.File
+import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -308,6 +329,297 @@ class LocalizationResourcesTest {
             "Legacy screen message",
             UiMessage.Literal("Legacy screen message").resolve(esUs),
         )
+    }
+
+    @Test
+    fun batch3NowPlayingControlsErrorsAndMessagesResolveInEnglishAndUsSpanish() {
+        val en = contextFor(Locale.US).resources
+        val esUs = contextFor(Locale.forLanguageTag("es-US")).resources
+
+        assertEquals("Close Now Playing", en.getString(R.string.now_playing_close_desc))
+        assertEquals("Cerrar la pantalla de reproducción", esUs.getString(R.string.now_playing_close_desc))
+        assertEquals("Live rewind timeline", en.getString(R.string.now_playing_live_rewind_timeline))
+        assertEquals("Barra de retroceso en vivo", esUs.getString(R.string.now_playing_live_rewind_timeline))
+        assertEquals("Buffered 0:31", en.getString(R.string.now_playing_buffered_window, "0:31"))
+        assertEquals("En búfer 0:31", esUs.getString(R.string.now_playing_buffered_window, "0:31"))
+        assertEquals("1 minute", en.getQuantityString(R.plurals.sleep_timer_minutes_desc, 1, 1))
+        assertEquals("1 minuto", esUs.getQuantityString(R.plurals.sleep_timer_minutes_desc, 1, 1))
+        assertEquals("30 minutes", en.getQuantityString(R.plurals.sleep_timer_minutes_desc, 30, 30))
+        assertEquals("30 minutos", esUs.getQuantityString(R.plurals.sleep_timer_minutes_desc, 30, 30))
+
+        // Batch 3 AppViewModel snackbar messages
+        assertEquals(
+            "Switched feed: 320 kbps AAC",
+            UiMessage.StringRes(R.string.msg_switched_feed, listOf("320 kbps AAC")).resolve(en),
+        )
+        assertEquals(
+            "Fuente cambiada: 320 kbps AAC",
+            UiMessage.StringRes(R.string.msg_switched_feed, listOf("320 kbps AAC")).resolve(esUs),
+        )
+        assertEquals(
+            "Bookmarked “Kind of Blue”",
+            UiMessage.StringRes(R.string.msg_track_bookmarked, listOf("Kind of Blue")).resolve(en),
+        )
+        assertEquals(
+            "Canción “Kind of Blue” guardada",
+            UiMessage.StringRes(R.string.msg_track_bookmarked, listOf("Kind of Blue")).resolve(esUs),
+        )
+        assertEquals(
+            "No recently played station yet.",
+            UiMessage.StringRes(R.string.msg_no_recent_station).resolve(en),
+        )
+        assertEquals(
+            "Aún no hay una emisora reproducida recientemente.",
+            UiMessage.StringRes(R.string.msg_no_recent_station).resolve(esUs),
+        )
+
+        // Localized playback error mapping
+        val wifiErr = PlaybackErrorClassifier.describe(
+            failureKind = null,
+            deviceHasNetwork = true,
+            wifiOnlyBlocked = true,
+            bitrateKbps = 128,
+        )
+        val enWifi = localizedPlaybackError(en, wifiErr)
+        val esWifi = localizedPlaybackError(esUs, wifiErr)
+        assertEquals("Wi-Fi-only playback active", enWifi.title)
+        assertEquals("Reproducción solo por Wi-Fi activa", esWifi.title)
+        assertTrue(esWifi.message.contains("MB"))
+        assertEquals("Usar datos móviles una vez", esWifi.actionLabel)
+
+        val offlineErr = PlaybackErrorClassifier.describe(
+            failureKind = FailureKind.Network,
+            deviceHasNetwork = false,
+        )
+        assertEquals("Sin conexión a internet", localizedPlaybackError(esUs, offlineErr).title)
+
+        val stationErr = PlaybackErrorClassifier.describe(
+            failureKind = FailureKind.StaleUrl,
+            deviceHasNetwork = true,
+        )
+        assertEquals("Transmisión de la emisora no disponible", localizedPlaybackError(esUs, stationErr).title)
+        assertEquals("Reintentar transmisión", localizedPlaybackError(esUs, stationErr).actionLabel)
+
+        // Localized Cast error mapping
+        val castErr = CastFailureClassifier.describe(
+            deviceName = "Living Room TV",
+            streamUrl = "http://example.com/live.mp3",
+            isHls = false,
+            codec = "MP3",
+            isPodcast = false,
+            detailedErrorCode = 102,
+            reason = null,
+            restoredToPhone = true,
+        )
+        val (esCastTitle, esCastBody) = localizedCastError(esUs, castErr)
+        assertEquals("Cast bloqueó esta transmisión HTTP sin cifrar", esCastTitle)
+        assertTrue(esCastBody.contains("Living Room TV"))
+        assertTrue(esCastBody.contains("La reproducción se reanudó en este teléfono."))
+    }
+
+    @Test
+    fun castErrorBundleRoundTripPreservesLocalizationAndFallsBackSafely() {
+        val esUs = contextFor(Locale.forLanguageTag("es-US")).resources
+        val original = CastFailureClassifier.describe(
+            deviceName = "Kitchen Speaker",
+            streamUrl = "https://example.com/live.flac",
+            isHls = false,
+            codec = "FLAC",
+            isPodcast = false,
+            detailedErrorCode = 204,
+            reason = "NOT_SUPPORTED",
+            restoredToPhone = true,
+        )
+
+        val bundle = Bundle().apply { putCastError(original) }
+        val restored = bundle.readCastError()
+        assertEquals(original, restored)
+
+        val (esTitle, esBody) = localizedCastError(esUs, restored!!)
+        assertEquals("Formato de transmisión no compatible con Cast", esTitle)
+        assertTrue(esBody.contains("Kitchen Speaker"))
+        assertTrue(esBody.contains("(FLAC)"))
+        assertTrue(esBody.contains("La reproducción se reanudó en este teléfono."))
+
+        // Unknown reason string in Bundle must fall back safely without crashing.
+        val unknownReasonBundle = Bundle().apply {
+            putString(SessionKeys.EXTRA_CAST_ERROR_TITLE, "Fallback title")
+            putString(SessionKeys.EXTRA_CAST_ERROR_MESSAGE, "Fallback body")
+            putString(SessionKeys.EXTRA_CAST_ERROR_REASON, "FUTURE_UNKNOWN_REASON")
+        }
+        val unknownRestored = unknownReasonBundle.readCastError()!!
+        assertEquals(null, unknownRestored.reason)
+        assertEquals("Fallback title" to "Fallback body", localizedCastError(esUs, unknownRestored))
+    }
+
+    @Test
+    fun allPlaybackErrorReasonsMatchEnglishDomainAndLocalizeToUsSpanish() {
+        val en = contextFor(Locale.US).resources
+        val esUs = contextFor(Locale.forLanguageTag("es-US")).resources
+
+        val cases = listOf(
+            PlaybackErrorClassifier.describe(null, deviceHasNetwork = true, wifiOnlyBlocked = true, bitrateKbps = 128),
+            PlaybackErrorClassifier.describe(null, deviceHasNetwork = true, wifiOnlyBlocked = true, bitrateKbps = 0),
+            PlaybackErrorClassifier.describe(FailureKind.Network, deviceHasNetwork = false),
+            PlaybackErrorClassifier.describe(FailureKind.Network, deviceHasNetwork = true, isPodcast = true, httpStatusCode = 404),
+            PlaybackErrorClassifier.describe(FailureKind.Network, deviceHasNetwork = true, isPodcast = true, httpStatusCode = 410),
+            PlaybackErrorClassifier.describe(FailureKind.Network, deviceHasNetwork = true, isPodcast = true, httpStatusCode = 500),
+            PlaybackErrorClassifier.describe(FailureKind.Network, deviceHasNetwork = true, isPodcast = true),
+            PlaybackErrorClassifier.describe(FailureKind.Other, deviceHasNetwork = true, isPodcast = true),
+            PlaybackErrorClassifier.describe(FailureKind.BehindLive, deviceHasNetwork = true, isPodcast = true),
+            PlaybackErrorClassifier.describe(FailureKind.StaleUrl, deviceHasNetwork = true, isPodcast = false),
+            PlaybackErrorClassifier.describe(FailureKind.Other, deviceHasNetwork = true, isPodcast = false),
+            PlaybackErrorClassifier.describe(null, deviceHasNetwork = true, isPodcast = false),
+        )
+
+        val coveredReasons = cases.mapNotNull { it.reason }.toSet()
+        assertEquals(PlaybackErrorReason.entries.toSet(), coveredReasons)
+
+        for (detail in cases) {
+            val enLoc = localizedPlaybackError(en, detail)
+            assertEquals(detail.title, enLoc.title.replace('’', '\''))
+            assertEquals(detail.message, enLoc.message.replace('’', '\''))
+            assertEquals(detail.actionLabel, enLoc.actionLabel.replace('’', '\''))
+
+            val esLoc = localizedPlaybackError(esUs, detail)
+            assertTrue(esLoc.title.isNotBlank())
+            assertTrue(esLoc.message.isNotBlank())
+            assertTrue(esLoc.actionLabel.isNotBlank())
+            assertNotEquals(detail.title, esLoc.title)
+            assertNotEquals(detail.message, esLoc.message)
+            assertNotEquals(detail.actionLabel, esLoc.actionLabel)
+
+            if (detail.reason == PlaybackErrorReason.WifiOnlyBlocked && detail.estimatedHourlyMb != null) {
+                assertTrue("Expected Spanish MB/h unit in ${esLoc.message}", esLoc.message.contains("MB/h"))
+                assertTrue("Unexpected English MB/hr unit in ${esLoc.message}", !esLoc.message.contains("MB/hr"))
+            }
+            detail.httpStatusCode?.let { code ->
+                assertTrue("Expected HTTP $code in ${esLoc.message}", esLoc.message.contains(code.toString()))
+            }
+        }
+
+        val nullReason = PlaybackErrorDetail(
+            kind = PlaybackErrorKind.StationUnavailable,
+            title = "Custom title",
+            message = "Custom message",
+            actionLabel = "Custom action",
+            reason = null,
+        )
+        val fallback = localizedPlaybackError(esUs, nullReason)
+        assertEquals("Custom title", fallback.title)
+        assertEquals("Custom message", fallback.message)
+        assertEquals("Custom action", fallback.actionLabel)
+    }
+
+    @Test
+    fun allCastErrorReasonsMatchEnglishDomainLocalizeToUsSpanishAndRoundTrip() {
+        val en = contextFor(Locale.US).resources
+        val esUs = contextFor(Locale.forLanguageTag("es-US")).resources
+
+        val cases = listOf(
+            CastFailureClassifier.describe("Living Room TV", "https://ex/a.mp3", false, "MP3", false, 0, "SESSION_START_FAILED", false),
+            CastFailureClassifier.describe(null, "https://ex/a.mp3", false, "MP3", false, 0, "SESSION_START_FAILED", true),
+            CastFailureClassifier.describe("Studio Speaker", "https://ex/live.m3u8", true, "AAC", false, 304, null, false),
+            CastFailureClassifier.describe("Studio Speaker", "http://ex/live.mp3", false, "MP3", false, 102, null, true),
+            CastFailureClassifier.describe("Studio Speaker", "https://ex/live.flac", false, "FLAC", false, 204, "NOT_SUPPORTED", false),
+            CastFailureClassifier.describe("Studio Speaker", "https://ex/live.ogg", false, null, false, 103, "NOT_SUPPORTED", true),
+            CastFailureClassifier.describe("Studio Speaker", "https://ex/live.mp3", false, "MP3", false, 102, null, false),
+            CastFailureClassifier.describe("Studio Speaker", "https://ex/ep.mp3", false, "MP3", true, 102, null, true),
+            CastFailureClassifier.describe("Studio Speaker", "https://ex/live.mp3", false, "MP3", false, 999, "OTHER", false),
+            CastFailureClassifier.describe("Studio Speaker", "https://ex/ep.mp3", false, "MP3", true, 999, "OTHER", true),
+        )
+
+        val coveredReasons = cases.mapNotNull { it.reason }.toSet()
+        assertEquals(CastErrorReason.entries.toSet(), coveredReasons)
+
+        for (detail in cases) {
+            val roundTripped = Bundle().apply { putCastError(detail) }.readCastError()
+            assertEquals(detail, roundTripped)
+
+            val (enTitle, enBody) = localizedCastError(en, roundTripped!!)
+            assertEquals(detail.title, enTitle.replace('’', '\''))
+            assertEquals(detail.message, enBody.replace('’', '\''))
+
+            val (esTitle, esBody) = localizedCastError(esUs, roundTripped)
+            assertTrue(esTitle.isNotBlank())
+            assertTrue(esBody.isNotBlank())
+            assertNotEquals(detail.title, esTitle)
+            assertNotEquals(detail.message, esBody)
+
+            detail.codecNote?.let { codec ->
+                assertTrue("Expected codec ($codec) in $esBody", esBody.contains("($codec)"))
+            }
+            if (detail.restoredToPhone) {
+                assertTrue(esBody.contains("La reproducción se reanudó en este teléfono."))
+            } else {
+                assertTrue(!esBody.contains("La reproducción se reanudó en este teléfono."))
+            }
+            if (detail.reason == CastErrorReason.Unreachable || detail.reason == CastErrorReason.Generic) {
+                val expectedWord = if (detail.isPodcast) "episodio" else "emisora"
+                assertTrue("Expected '$expectedWord' in $esBody", esBody.contains(expectedWord))
+            }
+        }
+    }
+
+    @Test
+    fun streamFeedLabelsQualityBadgesAndHistoryTimestampLocalizeCorrectly() {
+        val enLocale = Locale.US
+        val esUsLocale = Locale.forLanguageTag("es-US")
+        val en = contextFor(enLocale).resources
+        val esUs = contextFor(esUsLocale).resources
+
+        val primaryFlac = StreamFeed(
+            stationId = "s1",
+            label = "Primary • Hi-Res FLAC",
+            streamUrl = "https://ex/flac",
+            codec = "FLAC",
+            bitrateKbps = 1000,
+            isHls = false,
+            isPrimary = true,
+            alternateIndex = null,
+        )
+        assertEquals("Primary • Hi-Res FLAC", localizedFeedLabel(en, primaryFlac))
+        assertEquals("Principal • FLAC de alta resolución", localizedFeedLabel(esUs, primaryFlac))
+        assertEquals("FLAC • 1000 kbps (~439 MB/hr)", localizedFeedQualityBadge(en, primaryFlac))
+        assertEquals("FLAC • 1000 kbps (~439 MB/h)", localizedFeedQualityBadge(esUs, primaryFlac))
+
+        val altUnknown = StreamFeed(
+            stationId = "s2",
+            label = "Alt #1",
+            streamUrl = "https://ex/stream",
+            codec = null,
+            bitrateKbps = 128,
+            isHls = false,
+            isPrimary = false,
+            alternateIndex = 1,
+        )
+        assertEquals("Alt #1", localizedFeedLabel(en, altUnknown))
+        assertEquals("Alt. #1", localizedFeedLabel(esUs, altUnknown))
+        assertEquals("STREAM • 128 kbps (~56 MB/hr)", localizedFeedQualityBadge(en, altUnknown))
+        assertEquals("TRANSMISIÓN • 128 kbps (~56 MB/h)", localizedFeedQualityBadge(esUs, altUnknown))
+        assertEquals(
+            "Switched feed: STREAM • 128 kbps (~56 MB/hr)",
+            UiMessage.SwitchedFeed(altUnknown).resolve(en),
+        )
+        assertEquals(
+            "Fuente cambiada: TRANSMISIÓN • 128 kbps (~56 MB/h)",
+            UiMessage.SwitchedFeed(altUnknown).resolve(esUs),
+        )
+
+        // History chip copy & locale-appropriate history date order
+        assertEquals("Saved tracks", en.getString(R.string.now_playing_saved_tracks))
+        assertEquals("Guardadas", esUs.getString(R.string.now_playing_saved_tracks))
+
+        val utc = TimeZone.getTimeZone("UTC")
+        val dec28 = Calendar.getInstance(utc).apply {
+            set(2026, Calendar.DECEMBER, 28, 17, 45, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        assertEquals("Dec 28, 17:45", formatHistoryTimestamp(en, dec28, enLocale, utc))
+        val esDate = formatHistoryTimestamp(esUs, dec28, esUsLocale, utc)
+        assertTrue("Expected day-before-month in Spanish date, got: $esDate", esDate.startsWith("28 "))
+        assertTrue("Expected 17:45 in Spanish date, got: $esDate", esDate.endsWith(", 17:45"))
     }
 
     companion object {

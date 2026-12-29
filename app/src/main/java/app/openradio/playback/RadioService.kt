@@ -1956,13 +1956,7 @@ class RadioService : MediaLibraryService() {
             putBoolean(SessionKeys.EXTRA_CAST_SUPPORTED, castAdapter.isCastSupported)
             putBoolean(SessionKeys.EXTRA_CAST_REMOTE, isCastingRemote)
             putString(SessionKeys.EXTRA_CAST_DEVICE_NAME, castDeviceName)
-            val cErr = castError
-            if (cErr != null) {
-                putString(SessionKeys.EXTRA_CAST_ERROR_TITLE, cErr.title)
-                putString(SessionKeys.EXTRA_CAST_ERROR_MESSAGE, cErr.message)
-                putBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_PLAY_LOCAL, cErr.canPlayOnPhone)
-                putBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_TRY_ALT, cErr.canTryAlternateFeed)
-            }
+            castError?.let { putCastError(it) }
         }
         s.setSessionExtras(extras)
     }

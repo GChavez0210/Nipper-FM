@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import app.openradio.domain.CastErrorDetail
+import app.openradio.domain.CastErrorReason
 import app.openradio.domain.PodcastEpisodePlayback
 import app.openradio.domain.Station
 import java.util.Base64
@@ -146,6 +148,42 @@ object SessionKeys {
     const val EXTRA_CAST_ERROR_MESSAGE = "cast_error_message"
     const val EXTRA_CAST_ERROR_CAN_PLAY_LOCAL = "cast_error_can_play_local"
     const val EXTRA_CAST_ERROR_CAN_TRY_ALT = "cast_error_can_try_alt"
+    const val EXTRA_CAST_ERROR_REASON = "cast_error_reason"
+    const val EXTRA_CAST_ERROR_TARGET_NAME = "cast_error_target_name"
+    const val EXTRA_CAST_ERROR_CODEC_NOTE = "cast_error_codec_note"
+    const val EXTRA_CAST_ERROR_IS_PODCAST = "cast_error_is_podcast"
+    const val EXTRA_CAST_ERROR_RESTORED_TO_PHONE = "cast_error_restored_to_phone"
+}
+
+/** Writes [error] into a MediaSession extras [Bundle] for controller handoff. */
+fun Bundle.putCastError(error: CastErrorDetail) {
+    putString(SessionKeys.EXTRA_CAST_ERROR_TITLE, error.title)
+    putString(SessionKeys.EXTRA_CAST_ERROR_MESSAGE, error.message)
+    putBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_PLAY_LOCAL, error.canPlayOnPhone)
+    putBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_TRY_ALT, error.canTryAlternateFeed)
+    error.reason?.let { putString(SessionKeys.EXTRA_CAST_ERROR_REASON, it.name) }
+    error.targetName?.let { putString(SessionKeys.EXTRA_CAST_ERROR_TARGET_NAME, it) }
+    error.codecNote?.let { putString(SessionKeys.EXTRA_CAST_ERROR_CODEC_NOTE, it) }
+    putBoolean(SessionKeys.EXTRA_CAST_ERROR_IS_PODCAST, error.isPodcast)
+    putBoolean(SessionKeys.EXTRA_CAST_ERROR_RESTORED_TO_PHONE, error.restoredToPhone)
+}
+
+/** Reads a [CastErrorDetail] from MediaSession extras, falling back safely on unknown/missing fields. */
+fun Bundle.readCastError(): CastErrorDetail? {
+    val title = getString(SessionKeys.EXTRA_CAST_ERROR_TITLE) ?: return null
+    val reasonName = getString(SessionKeys.EXTRA_CAST_ERROR_REASON)
+    val reason = reasonName?.let { name -> CastErrorReason.entries.firstOrNull { it.name == name } }
+    return CastErrorDetail(
+        title = title,
+        message = getString(SessionKeys.EXTRA_CAST_ERROR_MESSAGE).orEmpty(),
+        canPlayOnPhone = getBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_PLAY_LOCAL, true),
+        canTryAlternateFeed = getBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_TRY_ALT, false),
+        reason = reason,
+        targetName = getString(SessionKeys.EXTRA_CAST_ERROR_TARGET_NAME)?.takeIf { it.isNotBlank() },
+        codecNote = getString(SessionKeys.EXTRA_CAST_ERROR_CODEC_NOTE)?.takeIf { it.isNotBlank() },
+        isPodcast = getBoolean(SessionKeys.EXTRA_CAST_ERROR_IS_PODCAST, false),
+        restoredToPhone = getBoolean(SessionKeys.EXTRA_CAST_ERROR_RESTORED_TO_PHONE, false),
+    )
 }
 
 /** Standard Android Auto browse / completion extras (androidx.media.utils.MediaConstants values). */
