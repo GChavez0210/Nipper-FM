@@ -64,8 +64,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -74,12 +79,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.openradio.R
 import app.openradio.domain.EpisodeProgress
 import app.openradio.domain.FeedUrlNormalizer
 import app.openradio.domain.PodcastEpisode
 import app.openradio.domain.PodcastShow
 import app.openradio.domain.PodcastSummary
 import app.openradio.ui.AppViewModel
+import app.openradio.ui.UiMessage
 import app.openradio.ui.components.AnimatedEqualizerBars
 import app.openradio.ui.components.CompactNeuSearchField
 import app.openradio.ui.components.MessagePanel
@@ -87,19 +94,19 @@ import app.openradio.ui.components.NipperLogo
 import app.openradio.ui.components.NipperSubTopBar
 import app.openradio.ui.components.NipperTopBar
 import app.openradio.ui.components.SectionHeader
+import app.openradio.ui.formatPodcastDate
+import app.openradio.ui.localizedEpisodeDuration
+import app.openradio.ui.localizedPodcastCategoryLabel
 import app.openradio.ui.theme.LocalNeumorphicStyle
 import app.openradio.ui.theme.neuInset
 import app.openradio.ui.theme.neuRaised
 import app.openradio.ui.theme.rememberArtworkAmbientColor
 import app.openradio.ui.theme.tabular
 import coil3.compose.SubcomposeAsyncImage
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-private enum class PodcastMode(val label: String) {
-    Following("Following"),
-    Discover("Discover"),
+private enum class PodcastMode(@param:StringRes val labelRes: Int) {
+    Following(R.string.podcasts_mode_following),
+    Discover(R.string.podcasts_mode_discover),
 }
 
 @Composable
@@ -152,19 +159,19 @@ fun PodcastsScreen(
 
     Column(modifier.fillMaxSize()) {
         NipperTopBar(
-            title = "Podcasts",
+            title = stringResource(R.string.nav_podcasts),
             actions = {
                 IconButton(onClick = { showAddRss = true }) {
                     Icon(
                         Icons.Filled.RssFeed,
-                        contentDescription = "Add podcast by RSS or OPML",
+                        contentDescription = stringResource(R.string.podcasts_add_rss_opml),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(
                         Icons.Filled.Settings,
-                        contentDescription = "Settings",
+                        contentDescription = stringResource(R.string.action_settings),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -175,7 +182,7 @@ fun PodcastsScreen(
         CompactNeuSearchField(
             value = searchQuery,
             onValueChange = controller::onSearchQueryChange,
-            placeholder = "Search podcasts or hosts…",
+            placeholder = stringResource(R.string.podcasts_search_placeholder),
             onSearch = {
                 controller.submitSearchNow()
                 focusManager.clearFocus()
@@ -224,7 +231,7 @@ fun PodcastsScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            mode.label,
+                            stringResource(mode.labelRes),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -272,6 +279,7 @@ private fun DiscoverContent(
     val browse by controller.browse.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
     val isDark = LocalNeumorphicStyle.current.isDark
+    val resources = LocalResources.current
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -280,7 +288,7 @@ private fun DiscoverContent(
         val notice = top50.staleNotice ?: browse.tagsStaleNotice ?: browse.showsStaleNotice
         if (notice != null) {
             item(key = "stale-notice") {
-                StaleNoticeBanner(notice) {
+                StaleNoticeBanner(notice.resolve(resources)) {
                     controller.loadTop50(forceRefresh = true)
                     controller.retryBrowse()
                 }
@@ -290,7 +298,7 @@ private fun DiscoverContent(
         // Top Charts horizontal cover carousel
         item(key = "top50-section-header") {
             SectionHeader(
-                text = "Top Charts",
+                text = stringResource(R.string.podcasts_top_charts),
                 trailingAction = {
                     IconButton(
                         onClick = { controller.loadTop50(forceRefresh = true) },
@@ -298,7 +306,7 @@ private fun DiscoverContent(
                     ) {
                         Icon(
                             Icons.Filled.Refresh,
-                            contentDescription = "Refresh Top Charts",
+                            contentDescription = stringResource(R.string.podcasts_refresh_top_charts),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp),
                         )
@@ -309,14 +317,14 @@ private fun DiscoverContent(
 
         when {
             top50.loading && top50.shows.isEmpty() -> {
-                item(key = "top50-loading") { LoadingBox("Loading charts…") }
+                item(key = "top50-loading") { LoadingBox(stringResource(R.string.podcasts_loading_charts)) }
             }
             top50.error != null && top50.shows.isEmpty() -> {
                 item(key = "top50-error") {
                     MessagePanel(
-                        title = "Couldn't load Top Charts",
-                        body = top50.error!!,
-                        actionLabel = "Retry",
+                        title = stringResource(R.string.podcasts_error_top_charts_title),
+                        body = top50.error!!.resolve(resources),
+                        actionLabel = stringResource(R.string.action_retry),
                         onAction = { controller.loadTop50(forceRefresh = true) },
                     )
                 }
@@ -340,17 +348,17 @@ private fun DiscoverContent(
 
         // Categories chip strip + borderless show rows
         item(key = "categories-header") {
-            SectionHeader("Browse Categories")
+            SectionHeader(stringResource(R.string.podcasts_browse_categories))
         }
 
         if (browse.tagsLoading && browse.tags.isEmpty()) {
-            item(key = "tags-loading") { LoadingBox("Loading categories…") }
+            item(key = "tags-loading") { LoadingBox(stringResource(R.string.podcasts_loading_categories)) }
         } else if (browse.tagsError != null && browse.tags.isEmpty()) {
             item(key = "tags-error") {
                 MessagePanel(
-                    title = "Couldn't load categories",
-                    body = browse.tagsError!!,
-                    actionLabel = "Retry",
+                    title = stringResource(R.string.podcasts_error_categories_title),
+                    body = browse.tagsError!!.resolve(resources),
+                    actionLabel = stringResource(R.string.action_retry),
                     onAction = controller::retryBrowse,
                 )
             }
@@ -376,7 +384,7 @@ private fun DiscoverContent(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                tag.title,
+                                localizedPodcastCategoryLabel(resources, tag),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
@@ -389,14 +397,26 @@ private fun DiscoverContent(
 
             when {
                 browse.showsLoading && browse.shows.isEmpty() -> {
-                    item(key = "shows-loading") { LoadingBox("Loading ${browse.selectedTag?.title ?: "shows"}…") }
+                    item(key = "shows-loading") {
+                        val selectedTag = browse.selectedTag
+                        LoadingBox(
+                            if (selectedTag != null) {
+                                stringResource(
+                                    R.string.podcasts_loading_category,
+                                    localizedPodcastCategoryLabel(resources, selectedTag),
+                                )
+                            } else {
+                                stringResource(R.string.podcasts_loading_shows)
+                            },
+                        )
+                    }
                 }
                 browse.showsError != null && browse.shows.isEmpty() -> {
                     item(key = "shows-error") {
                         MessagePanel(
-                            title = "Couldn't load shows",
-                            body = browse.showsError!!,
-                            actionLabel = "Retry",
+                            title = stringResource(R.string.podcasts_error_shows_title),
+                            body = browse.showsError!!.resolve(resources),
+                            actionLabel = stringResource(R.string.action_retry),
                             onAction = controller::retryBrowse,
                         )
                     }
@@ -404,8 +424,8 @@ private fun DiscoverContent(
                 browse.shows.isEmpty() -> {
                     item(key = "shows-empty") {
                         MessagePanel(
-                            title = "No shows in this category",
-                            body = "Try another category or use the search bar above.",
+                            title = stringResource(R.string.podcasts_empty_category_title),
+                            body = stringResource(R.string.podcasts_empty_category_body),
                         )
                     }
                 }
@@ -483,20 +503,21 @@ private fun SearchResultsContent(
     modifier: Modifier = Modifier,
 ) {
     val state by controller.search.collectAsState()
+    val resources = LocalResources.current
     Box(modifier.fillMaxSize()) {
         when (val s = state) {
             PodcastSearchUi.Idle -> Unit
-            is PodcastSearchUi.Loading -> LoadingBox("Searching for \"${s.query}\"…")
+            is PodcastSearchUi.Loading -> LoadingBox(stringResource(R.string.podcasts_searching_for, s.query))
             is PodcastSearchUi.Empty -> MessagePanel(
-                title = "No podcasts found",
-                body = "No shows matched \"${s.query}\". Try another term or add the RSS feed directly.",
-                actionLabel = "Add by RSS URL",
+                title = stringResource(R.string.podcasts_search_empty_title),
+                body = stringResource(R.string.podcasts_search_empty_body, s.query),
+                actionLabel = stringResource(R.string.podcasts_add_by_rss_url),
                 onAction = onOpenAddRss,
             )
             is PodcastSearchUi.Error -> MessagePanel(
-                title = "Search unavailable",
-                body = s.message,
-                actionLabel = "Retry",
+                title = stringResource(R.string.podcasts_search_error_title),
+                body = s.message.resolve(resources),
+                actionLabel = stringResource(R.string.action_retry),
                 onAction = controller::submitSearchNow,
             )
             is PodcastSearchUi.Results -> LazyColumn(
@@ -534,9 +555,9 @@ private fun FollowingContent(
     if (shows.isEmpty() && inProgress.isEmpty()) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             MessagePanel(
-                title = "No followed shows yet",
-                body = "Explore Top Charts and categories, or paste any publisher RSS feed URL.",
-                actionLabel = "Discover shows",
+                title = stringResource(R.string.podcasts_following_empty_title),
+                body = stringResource(R.string.podcasts_following_empty_body),
+                actionLabel = stringResource(R.string.podcasts_discover_shows),
                 onAction = onSwitchToDiscover,
             )
         }
@@ -549,7 +570,7 @@ private fun FollowingContent(
     ) {
         if (inProgress.isNotEmpty()) {
             item(key = "continue-header") {
-                SectionHeader("Continue Listening")
+                SectionHeader(stringResource(R.string.podcasts_continue_listening))
             }
             items(inProgress, key = { "prog:${it.feedUrl}:${it.episodeId}" }) { progress ->
                 ContinueListeningRow(progress = progress, onClick = { onResumeEpisode(progress) })
@@ -557,7 +578,10 @@ private fun FollowingContent(
         }
         if (shows.isNotEmpty()) {
             item(key = "following-header") {
-                SectionHeader("Following", trailing = "${shows.size}")
+                SectionHeader(
+                    stringResource(R.string.podcasts_mode_following),
+                    trailing = pluralStringResource(R.plurals.podcasts_show_count, shows.size, shows.size),
+                )
             }
             items(shows, key = { "show:${it.feedUrl}" }) { show ->
                 FollowedShowRow(
@@ -572,7 +596,7 @@ private fun FollowingContent(
                 TextButton(onClick = onOpenAddRss) {
                     Icon(Icons.Filled.RssFeed, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Add RSS feed or import OPML")
+                    Text(stringResource(R.string.podcasts_add_rss_or_import_opml))
                 }
             }
         }
@@ -594,6 +618,7 @@ private fun PodcastDetailView(
     val accent = MaterialTheme.colorScheme.primary
     val isDark = LocalNeumorphicStyle.current.isDark
     val bg = MaterialTheme.colorScheme.background
+    val resources = LocalResources.current
     val rawAmbient = rememberArtworkAmbientColor(detail.artworkUrl, null, fallback = accent)
     val ambient by animateColorAsState(rawAmbient, tween(500), label = "podcast-detail-ambient")
     var descExpanded by remember(detail.canonicalUrl) { mutableStateOf(false) }
@@ -623,12 +648,12 @@ private fun PodcastDetailView(
             NipperSubTopBar(
                 title = detail.title,
                 onBack = controller::closeDetail,
-                backDescription = "Back to Podcasts",
+                backDescription = stringResource(R.string.podcasts_back_desc),
                 actions = {
                     IconButton(onClick = controller::refreshDetail) {
                         Icon(
                             Icons.Filled.Refresh,
-                            contentDescription = "Refresh episodes",
+                            contentDescription = stringResource(R.string.podcasts_refresh_episodes_desc),
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -636,7 +661,7 @@ private fun PodcastDetailView(
             )
 
             if (detail.staleNotice != null) {
-                StaleNoticeBanner(detail.staleNotice, onRefresh = controller::refreshDetail)
+                StaleNoticeBanner(detail.staleNotice.resolve(resources), onRefresh = controller::refreshDetail)
             }
 
             LazyColumn(
@@ -707,7 +732,7 @@ private fun PodcastDetailView(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                if (isFollowed) "Following" else "Follow show",
+                                stringResource(if (isFollowed) R.string.podcasts_mode_following else R.string.podcasts_follow_show),
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -717,14 +742,14 @@ private fun PodcastDetailView(
                 val episodes = detail.feed?.episodes.orEmpty()
                 when {
                     detail.loading && episodes.isEmpty() -> {
-                        item(key = "detail-loading") { LoadingBox("Reading RSS feed…") }
+                        item(key = "detail-loading") { LoadingBox(stringResource(R.string.podcasts_reading_rss)) }
                     }
                     detail.error != null && episodes.isEmpty() -> {
                         item(key = "detail-error") {
                             MessagePanel(
-                                title = "Couldn't read podcast feed",
-                                body = detail.error,
-                                actionLabel = "Retry",
+                                title = stringResource(R.string.podcasts_error_feed_title),
+                                body = detail.error.resolve(resources),
+                                actionLabel = stringResource(R.string.action_retry),
                                 onAction = controller::refreshDetail,
                             )
                         }
@@ -732,14 +757,17 @@ private fun PodcastDetailView(
                     episodes.isEmpty() -> {
                         item(key = "detail-empty") {
                             MessagePanel(
-                                title = "No playable episodes found",
-                                body = "This RSS feed did not include any audio enclosures.",
+                                title = stringResource(R.string.podcasts_no_episodes_title),
+                                body = stringResource(R.string.podcasts_no_episodes_body),
                             )
                         }
                     }
                     else -> {
                         item(key = "ep-header") {
-                            SectionHeader("Episodes", trailing = "${episodes.size}")
+                            SectionHeader(
+                                stringResource(R.string.podcasts_episodes),
+                                trailing = pluralStringResource(R.plurals.podcasts_episode_count, episodes.size, episodes.size),
+                            )
                         }
                         items(episodes, key = { "${it.feedUrl}:${it.episodeId}" }) { ep ->
                             val prog = progressMap[ep.episodeId]
@@ -775,10 +803,11 @@ private fun EpisodeRow(
     accent: Color,
     onPlay: () -> Unit,
 ) {
-    val dateFormatter = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
+    val resources = LocalResources.current
+    val currentLocale = LocalLocale.current.platformLocale
     val metaParts = buildList {
-        if (episode.publishedAtMs > 0L) add(dateFormatter.format(Date(episode.publishedAtMs)))
-        if (episode.durationMs > 0L) add(formatEpisodeDuration(episode.durationMs))
+        if (episode.publishedAtMs > 0L) add(formatPodcastDate(resources, episode.publishedAtMs, currentLocale))
+        if (episode.durationMs > 0L) add(localizedEpisodeDuration(resources, episode.durationMs))
     }
 
     Column(
@@ -807,7 +836,7 @@ private fun EpisodeRow(
                         } else {
                             Icon(
                                 Icons.Filled.Pause,
-                                contentDescription = "Paused",
+                                contentDescription = stringResource(R.string.playback_status_paused),
                                 tint = accent.copy(alpha = 0.75f),
                                 modifier = Modifier.size(13.dp),
                             )
@@ -835,9 +864,9 @@ private fun EpisodeRow(
                 Icon(
                     Icons.Filled.PlayArrow,
                     contentDescription = if (progress != null && !progress.completed && progress.positionMs > 0L) {
-                        "Resume ${episode.title}"
+                        stringResource(R.string.podcasts_resume_episode_desc, episode.title)
                     } else {
-                        "Play ${episode.title}"
+                        stringResource(R.string.podcasts_play_episode_desc, episode.title)
                     },
                     tint = if (isCurrent) accent else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp),
@@ -865,7 +894,12 @@ private fun EpisodeRow(
                         modifier = Modifier.size(14.dp),
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("Played", style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.podcasts_episode_played),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             } else {
                 val frac = progress.progressFraction
@@ -881,8 +915,11 @@ private fun EpisodeRow(
                 }
                 val rem = (progress.effectiveDurationMs - progress.positionMs).coerceAtLeast(0L)
                 Text(
-                    if (rem > 0L) "${formatEpisodeDuration(rem)} left"
-                    else "At ${formatEpisodeDuration(progress.positionMs)}",
+                    if (rem > 0L) {
+                        stringResource(R.string.podcasts_time_left, localizedEpisodeDuration(resources, rem))
+                    } else {
+                        stringResource(R.string.podcasts_at_time, localizedEpisodeDuration(resources, progress.positionMs))
+                    },
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     color = accent,
                 )
@@ -932,7 +969,11 @@ private fun ContinueListeningRow(progress: EpisodeProgress, onClick: () -> Unit)
             }
         }
         Spacer(Modifier.width(10.dp))
-        Icon(Icons.Filled.PlayArrow, contentDescription = "Resume ${progress.title}", tint = accent)
+        Icon(
+            Icons.Filled.PlayArrow,
+            contentDescription = stringResource(R.string.podcasts_resume_episode_desc, progress.title),
+            tint = accent,
+        )
     }
 }
 
@@ -1054,13 +1095,16 @@ private fun FollowButton(isFollowed: Boolean, showTitle: String, onClick: () -> 
     ) {
         Icon(
             if (isFollowed) Icons.Filled.Check else Icons.Filled.Add,
-            contentDescription = if (isFollowed) "Unfollow $showTitle" else "Follow $showTitle",
+            contentDescription = stringResource(
+                if (isFollowed) R.string.now_playing_unfollow_show else R.string.now_playing_follow_show,
+                showTitle,
+            ),
             tint = if (isFollowed) accent else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(4.dp))
         Text(
-            if (isFollowed) "Following" else "Follow",
+            stringResource(if (isFollowed) R.string.podcasts_mode_following else R.string.podcasts_follow),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = if (isFollowed) accent else MaterialTheme.colorScheme.onSurface,
@@ -1094,7 +1138,7 @@ fun PodcastArtworkBox(
     ) {
         val placeholder: @Composable () -> Unit = {
             NipperLogo(
-                contentDescription = "Podcast artwork",
+                contentDescription = stringResource(R.string.podcasts_artwork_desc),
                 modifier = Modifier.fillMaxSize(0.72f),
             )
         }
@@ -1131,7 +1175,7 @@ private fun StaleNoticeBanner(message: String, onRefresh: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         TextButton(onClick = onRefresh, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-            Text("Retry", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.action_retry), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -1156,22 +1200,23 @@ private fun AddRssFeedDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     var url by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
-    var statusLabel by remember { mutableStateOf("Checking feed…") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var statusLabel by remember { mutableStateOf<UiMessage>(UiMessage.StringRes(R.string.podcasts_checking_feed)) }
+    var error by remember { mutableStateOf<UiMessage?>(null) }
 
     val opmlLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         loading = true
-        statusLabel = "Importing OPML…"
+        statusLabel = UiMessage.StringRes(R.string.podcasts_importing_opml)
         error = null
         val xml = runCatching {
             context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
         }.getOrNull()
         if (xml.isNullOrBlank()) {
             loading = false
-            error = "Couldn't read the selected OPML file."
+            error = UiMessage.StringRes(R.string.podcasts_error_read_selected_opml)
             return@rememberLauncherForActivityResult
         }
         controller.importOpmlXml(
@@ -1189,11 +1234,11 @@ private fun AddRssFeedDialog(
 
     AlertDialog(
         onDismissRequest = { if (!loading) onDismiss() },
-        title = { Text("Add podcast by RSS or OPML") },
+        title = { Text(stringResource(R.string.podcasts_add_rss_opml)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Paste a publisher RSS or Atom feed URL, or import an OPML subscription file.",
+                    stringResource(R.string.podcasts_add_rss_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1203,7 +1248,7 @@ private fun AddRssFeedDialog(
                         url = it
                         error = null
                     },
-                    label = { Text("RSS feed URL") },
+                    label = { Text(stringResource(R.string.podcasts_rss_url_label)) },
                     placeholder = { Text("https://example.com/feed.xml") },
                     singleLine = true,
                     enabled = !loading,
@@ -1229,17 +1274,21 @@ private fun AddRssFeedDialog(
                     enabled = !loading,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Import OPML file")
+                    Text(stringResource(R.string.podcasts_import_opml_file))
                 }
                 if (loading) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text(statusLabel, style = MaterialTheme.typography.bodySmall)
+                        Text(statusLabel.resolve(resources), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 error?.let { msg ->
-                    Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(
+                        msg.resolve(resources),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         },
@@ -1247,7 +1296,7 @@ private fun AddRssFeedDialog(
             FilledTonalButton(
                 onClick = {
                     loading = true
-                    statusLabel = "Checking feed…"
+                    statusLabel = UiMessage.StringRes(R.string.podcasts_checking_feed)
                     error = null
                     controller.followByRssUrl(
                         rawUrl = url,
@@ -1263,23 +1312,11 @@ private fun AddRssFeedDialog(
                 },
                 enabled = !loading && url.isNotBlank(),
             ) {
-                Text("Follow")
+                Text(stringResource(R.string.podcasts_follow))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !loading) { Text("Cancel") }
+            TextButton(onClick = onDismiss, enabled = !loading) { Text(stringResource(R.string.action_cancel)) }
         },
     )
-}
-
-internal fun formatEpisodeDuration(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val hours = totalSec / 3600L
-    val mins = (totalSec % 3600L) / 60L
-    val secs = totalSec % 60L
-    return when {
-        hours > 0L -> "%dh %02dm".format(hours, mins)
-        mins > 0L -> "%d min".format(mins)
-        else -> "%ds".format(secs)
-    }
 }
