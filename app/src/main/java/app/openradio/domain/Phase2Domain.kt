@@ -95,11 +95,28 @@ enum class PlaybackErrorKind {
     UnsupportedStream,
 }
 
+enum class PlaybackErrorReason {
+    WifiOnlyBlocked,
+    LostConnectivity,
+    PodcastNotFound,
+    PodcastHttpError,
+    PodcastUnreachable,
+    PodcastUnsupported,
+    PodcastStopped,
+    StationUnavailable,
+    StationUnsupported,
+    StationInterrupted,
+}
+
 data class PlaybackErrorDetail(
     val kind: PlaybackErrorKind,
     val title: String,
     val message: String,
     val actionLabel: String,
+    val reason: PlaybackErrorReason? = null,
+    val estimatedHourlyUsage: String? = null,
+    val estimatedHourlyMb: Int? = null,
+    val httpStatusCode: Int? = null,
 )
 
 object PlaybackErrorClassifier {
@@ -131,6 +148,7 @@ object PlaybackErrorClassifier {
         httpStatusCode: Int? = null,
     ): PlaybackErrorDetail {
         if (wifiOnlyBlocked) {
+            val mbPerHour = DataUsageEstimator.estimateMbPerHour(bitrateKbps)
             val usage = DataUsageEstimator.formatHourly(bitrateKbps)
             val usageNote = if (usage != null) " Estimated mobile data: $usage." else ""
             return PlaybackErrorDetail(
@@ -138,6 +156,9 @@ object PlaybackErrorClassifier {
                 title = "Wi-Fi-only playback active",
                 message = "Mobile data playback is paused.$usageNote You can allow mobile data for this session.",
                 actionLabel = "Use mobile data once",
+                reason = PlaybackErrorReason.WifiOnlyBlocked,
+                estimatedHourlyUsage = usage,
+                estimatedHourlyMb = mbPerHour,
             )
         }
         if (!deviceHasNetwork) {
@@ -146,6 +167,7 @@ object PlaybackErrorClassifier {
                 title = "Lost internet connection",
                 message = "Your phone is offline. Playback will resume automatically as soon as your connection returns.",
                 actionLabel = "Retry now",
+                reason = PlaybackErrorReason.LostConnectivity,
             )
         }
         if (isPodcast) {
@@ -155,6 +177,8 @@ object PlaybackErrorClassifier {
                     title = "Episode unavailable",
                     message = "The podcast publisher's server returned HTTP $httpStatusCode (file not found). This episode may have been removed or archived.",
                     actionLabel = "Retry",
+                    reason = PlaybackErrorReason.PodcastNotFound,
+                    httpStatusCode = httpStatusCode,
                 )
             }
             if (httpStatusCode != null && httpStatusCode >= 400) {
@@ -163,6 +187,8 @@ object PlaybackErrorClassifier {
                     title = "Episode couldn't load",
                     message = "The podcast host returned HTTP $httpStatusCode. Tap Retry to try again.",
                     actionLabel = "Retry",
+                    reason = PlaybackErrorReason.PodcastHttpError,
+                    httpStatusCode = httpStatusCode,
                 )
             }
             return when (failureKind) {
@@ -171,18 +197,21 @@ object PlaybackErrorClassifier {
                     title = "Couldn't reach episode audio",
                     message = "The podcast publisher's server didn't respond. Check your connection or tap Retry.",
                     actionLabel = "Retry",
+                    reason = PlaybackErrorReason.PodcastUnreachable,
                 )
                 FailureKind.Other -> PlaybackErrorDetail(
                     kind = PlaybackErrorKind.UnsupportedStream,
                     title = "Unsupported episode audio",
                     message = "This episode's audio format couldn't be decoded.",
                     actionLabel = "Retry",
+                    reason = PlaybackErrorReason.PodcastUnsupported,
                 )
                 FailureKind.BehindLive, null -> PlaybackErrorDetail(
                     kind = PlaybackErrorKind.StationUnavailable,
                     title = "Episode playback stopped",
                     message = "Playback stopped unexpectedly. Tap Retry to try again.",
                     actionLabel = "Retry",
+                    reason = PlaybackErrorReason.PodcastStopped,
                 )
             }
         }
@@ -192,18 +221,21 @@ object PlaybackErrorClassifier {
                 title = "Station stream unavailable",
                 message = "The broadcaster's server didn't respond after 5 attempts. Try another feed or retry.",
                 actionLabel = "Retry stream",
+                reason = PlaybackErrorReason.StationUnavailable,
             )
             FailureKind.Other -> PlaybackErrorDetail(
                 kind = PlaybackErrorKind.UnsupportedStream,
                 title = "Unsupported or corrupted stream",
                 message = "This feed returned an audio format or playlist container that couldn't be decoded.",
                 actionLabel = "Try alternate feed",
+                reason = PlaybackErrorReason.StationUnsupported,
             )
             FailureKind.BehindLive, null -> PlaybackErrorDetail(
                 kind = PlaybackErrorKind.StationUnavailable,
                 title = "Stream interrupted",
                 message = "Playback stopped unexpectedly. Tap Retry to reconnect.",
                 actionLabel = "Retry",
+                reason = PlaybackErrorReason.StationInterrupted,
             )
         }
     }
@@ -236,7 +268,12 @@ data class StreamFeed(
     val codec: String?,
     val bitrateKbps: Int,
     val isHls: Boolean,
+    val isPrimary: Boolean = label.startsWith("Primary"),
+    val alternateIndex: Int? = ALT_LABEL_REGEX.find(label)?.groupValues?.get(1)?.toIntOrNull(),
 ) {
+    companion object {
+        private val ALT_LABEL_REGEX = Regex("^Alt #(\\d+)")
+    }
     val isFlac: Boolean
         get() = codec.equals("FLAC", ignoreCase = true) ||
             streamUrl.contains("flac", ignoreCase = true)
@@ -285,6 +322,8 @@ object AlternateFeedSelector {
                 codec = codec,
                 bitrateKbps = rawBr,
                 isHls = st.isHls,
+                isPrimary = idx == 0,
+                alternateIndex = if (idx == 0) null else idx,
             )
         }.sortedWith(
             compareByDescending<StreamFeed> { it.streamUrl == primary.streamUrl }

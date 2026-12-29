@@ -112,7 +112,7 @@ class AppViewModel(
     val message: StateFlow<UiMessage?> = _messages.asStateFlow()
     fun messageShown() { _messages.value = null }
     fun showMessage(msg: String) { _messages.value = UiMessage.Literal(msg) }
-    private fun showMessage(@StringRes resId: Int, vararg args: Any) {
+    fun showMessage(@StringRes resId: Int, vararg args: Any) {
         _messages.value = UiMessage.StringRes(resId, args.toList())
     }
     private fun showPluralMessage(@PluralsRes resId: Int, quantity: Int, vararg args: Any) {
@@ -183,7 +183,7 @@ class AppViewModel(
 
     fun selectStreamFeed(feed: StreamFeed) {
         playback.selectStreamFeed(feed)
-        showMessage("Switched feed: ${feed.qualityBadge}")
+        _messages.value = UiMessage.SwitchedFeed(feed)
     }
 
     private val _pendingOpenSleepTimer = MutableStateFlow(false)
@@ -224,7 +224,7 @@ class AppViewModel(
                 playback.prepareReady(target)
                 onNavigateToNowPlaying()
             } else {
-                showMessage("No recently played station yet.")
+                showMessage(R.string.msg_no_recent_station)
             }
         }
     }
@@ -271,7 +271,7 @@ class AppViewModel(
     fun playLastStationNow() {
         viewModelScope.launch {
             val target = repo.recentsNow().firstOrNull() ?: repo.carPresetsNow().firstOrNull()
-            if (target != null) play(target) else showMessage("No recently played station yet.")
+            if (target != null) play(target) else showMessage(R.string.msg_no_recent_station)
         }
     }
 
@@ -428,7 +428,7 @@ class AppViewModel(
         val title = ui.trackTitle ?: return
         viewModelScope.launch {
             if (repo.bookmarkTrack(station, title)) {
-                showMessage("Bookmarked \"$title\"")
+                showMessage(R.string.msg_track_bookmarked, title)
             }
         }
     }

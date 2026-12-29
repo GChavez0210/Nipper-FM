@@ -20,6 +20,15 @@ data class OutputCapabilities(
     val supportsSleepFadeOut: Boolean get() = !isCastingRemote
 }
 
+enum class CastErrorReason {
+    SessionStartFailed,
+    HlsBlocked,
+    PlainHttpBlocked,
+    FormatNotSupported,
+    Unreachable,
+    Generic,
+}
+
 /**
  * Actionable Cast error surfaced in Now Playing when a Cast receiver rejects a stream or fails
  * during transfer.
@@ -29,6 +38,11 @@ data class CastErrorDetail(
     val message: String,
     val canPlayOnPhone: Boolean,
     val canTryAlternateFeed: Boolean,
+    val reason: CastErrorReason? = null,
+    val targetName: String? = null,
+    val codecNote: String? = null,
+    val isPodcast: Boolean = false,
+    val restoredToPhone: Boolean = false,
 )
 
 /**
@@ -152,30 +166,40 @@ object CastFailureClassifier {
         val code = detailedErrorCode ?: 0
         val suffix = if (restoredToPhone) " Playback resumed on this phone." else ""
 
+        var errorReason = CastErrorReason.Generic
+        var codecNoteValue: String? = null
         val (title, body) = when {
             reason.equals("SESSION_START_FAILED", ignoreCase = true) -> {
+                errorReason = CastErrorReason.SessionStartFailed
                 "Couldn't connect to $target" to
                     "Make sure your phone and $target are on the same Wi-Fi network, then try again.$suffix"
             }
             hls && (code in 300..399 || code == 102 || code == 104 || code == 110 || code == 0) -> {
+                errorReason = CastErrorReason.HlsBlocked
                 "Cast couldn't load this HLS stream" to
                     "$target couldn't fetch this HLS feed directly—many broadcasters restrict Cast access with CORS headers or plain HTTP.$suffix"
             }
             plainHttp -> {
+                errorReason = CastErrorReason.PlainHttpBlocked
                 "Cast blocked this plain HTTP stream" to
                     "$target couldn't load this unencrypted http:// stream directly. Try an HTTPS alternate feed or listen on your phone.$suffix"
             }
             code == 103 || code == 104 || code in 200..299 ||
                 reason.equals("NOT_SUPPORTED", ignoreCase = true) -> {
-                val codecNote = normCodec?.takeIf { it.isNotEmpty() && it != "UNKNOWN" }?.let { " ($it)" } ?: ""
+                errorReason = CastErrorReason.FormatNotSupported
+                val cleanCodec = normCodec?.takeIf { it.isNotEmpty() && it != "UNKNOWN" }
+                codecNoteValue = cleanCodec
+                val codecNote = cleanCodec?.let { " ($it)" } ?: ""
                 "Stream format not supported on Cast" to
                     "$target couldn't decode this audio stream$codecNote. Some Shoutcast v1, Opus, Ogg, or FLAC feeds only play directly on the phone.$suffix"
             }
             code == 102 || code in 300..399 -> {
+                errorReason = CastErrorReason.Unreachable
                 "Cast device couldn't reach stream" to
                     "$target couldn't connect to the ${if (isPodcast) "episode" else "broadcaster's"} server. Check the server or try again.$suffix"
             }
             else -> {
+                errorReason = CastErrorReason.Generic
                 "Couldn't cast to $target" to
                     "$target failed to load this ${if (isPodcast) "episode" else "station"}. The stream may require redirects, headers, or a codec the Cast receiver doesn't support.$suffix"
             }
@@ -186,6 +210,11 @@ object CastFailureClassifier {
             message = body,
             canPlayOnPhone = !restoredToPhone,
             canTryAlternateFeed = !isPodcast,
+            reason = errorReason,
+            targetName = deviceName?.takeIf { it.isNotBlank() },
+            codecNote = codecNoteValue,
+            isPodcast = isPodcast,
+            restoredToPhone = restoredToPhone,
         )
     }
 }

@@ -450,17 +450,7 @@ class PlaybackConnection(private val context: Context) {
         val castSupported = extras.getBoolean(SessionKeys.EXTRA_CAST_SUPPORTED, false)
         val isCastingRemote = extras.getBoolean(SessionKeys.EXTRA_CAST_REMOTE, false)
         val castDeviceName = extras.getString(SessionKeys.EXTRA_CAST_DEVICE_NAME)
-        val castErrorTitle = extras.getString(SessionKeys.EXTRA_CAST_ERROR_TITLE)
-        val castError = if (castErrorTitle != null) {
-            CastErrorDetail(
-                title = castErrorTitle,
-                message = extras.getString(SessionKeys.EXTRA_CAST_ERROR_MESSAGE).orEmpty(),
-                canPlayOnPhone = extras.getBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_PLAY_LOCAL, true),
-                canTryAlternateFeed = extras.getBoolean(SessionKeys.EXTRA_CAST_ERROR_CAN_TRY_ALT, false),
-            )
-        } else {
-            null
-        }
+        val castError = extras.readCastError()
         val outputCapabilities = OutputCapabilities(
             isCastingRemote = isCastingRemote,
             isPodcast = podcast != null,
