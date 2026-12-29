@@ -63,6 +63,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -72,9 +74,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.openradio.R
 import app.openradio.domain.SleepSound
 import app.openradio.domain.SleepSoundCatalog
 import app.openradio.ui.AppViewModel
+import app.openradio.ui.localizedSleepSoundTitle
 import app.openradio.ui.components.AnimatedEqualizerBars
 import app.openradio.ui.components.NipperSubTopBar
 import app.openradio.ui.components.NipperTopBar
@@ -92,6 +96,7 @@ internal fun SleepSoundsScreen(
     onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val catalogResult = remember(context) { SleepSoundCatalog.load(context.applicationContext) }
     val state by vm.sleepSounds.state.collectAsState()
     var showTimerSheet by remember { mutableStateOf(false) }
@@ -107,7 +112,7 @@ internal fun SleepSoundsScreen(
     val timerPillLabel = if (state.sleepEndsAtMs > 0L) {
         "%d:%02d".format(remainingSec / 60, remainingSec % 60)
     } else {
-        "Timer"
+        stringResource(R.string.sleep_timer_pill_idle)
     }
 
     val sounds = catalogResult.getOrNull()
@@ -119,6 +124,11 @@ internal fun SleepSoundsScreen(
         val headerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
             val accent = MaterialTheme.colorScheme.primary
             val timerActive = state.sleepEndsAtMs > 0L
+            val timerPillDesc = if (timerActive) {
+                stringResource(R.string.sleep_timer_pill_active_desc, timerPillLabel)
+            } else {
+                stringResource(R.string.now_playing_set_sleep_timer_desc)
+            }
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
@@ -133,11 +143,7 @@ internal fun SleepSoundsScreen(
                         RoundedCornerShape(50),
                     )
                     .semantics(mergeDescendants = true) {
-                        contentDescription = if (timerActive) {
-                            "Sleep timer, $timerPillLabel remaining"
-                        } else {
-                            "Set sleep timer"
-                        }
+                        contentDescription = timerPillDesc
                     }
                     .clickable(role = Role.Button) { showTimerSheet = true }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -161,7 +167,7 @@ internal fun SleepSoundsScreen(
                 IconButton(onClick = onOpenSettings) {
                     Icon(
                         Icons.Filled.Settings,
-                        contentDescription = "Settings",
+                        contentDescription = stringResource(R.string.action_settings),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -169,15 +175,15 @@ internal fun SleepSoundsScreen(
         }
 
         if (onBack != null) {
-            NipperSubTopBar(title = "Sleep", onBack = onBack, actions = headerActions)
+            NipperSubTopBar(title = stringResource(R.string.nav_sleep), onBack = onBack, actions = headerActions)
         } else {
-            NipperTopBar(title = "Sleep", actions = headerActions)
+            NipperTopBar(title = stringResource(R.string.nav_sleep), actions = headerActions)
         }
 
         if (sounds == null) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    "Couldn't load the bundled sleep sounds.",
+                    stringResource(R.string.sleep_sounds_load_error),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center,
@@ -231,16 +237,19 @@ internal fun SleepSoundsScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        activeSound.title,
+                        localizedSleepSoundTitle(resources, activeSound),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     val sub = when {
-                        state.sleepEndsAtMs > 0L -> "Fading in %d:%02d".format(remainingSec / 60, remainingSec % 60)
-                        state.isPlaying -> "Playing softly"
-                        else -> "Paused"
+                        state.sleepEndsAtMs > 0L -> stringResource(
+                            R.string.sleep_sounds_fading_in,
+                            "%d:%02d".format(remainingSec / 60, remainingSec % 60),
+                        )
+                        state.isPlaying -> stringResource(R.string.sleep_sounds_playing_softly)
+                        else -> stringResource(R.string.playback_status_paused)
                     }
                     Text(
                         sub,
@@ -252,14 +261,16 @@ internal fun SleepSoundsScreen(
                 IconButton(onClick = { vm.toggleSleepSound() }, modifier = Modifier.size(40.dp)) {
                     Icon(
                         if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (state.isPlaying) "Pause sleep sound" else "Resume sleep sound",
+                        contentDescription = stringResource(
+                            if (state.isPlaying) R.string.sleep_sounds_pause_desc else R.string.sleep_sounds_resume_desc,
+                        ),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 IconButton(onClick = { vm.sleepSounds.stop() }, modifier = Modifier.size(40.dp)) {
                     Icon(
                         Icons.Filled.Stop,
-                        contentDescription = "Stop sleep sound",
+                        contentDescription = stringResource(R.string.sleep_sounds_stop_desc),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -301,14 +312,19 @@ private fun SleepSoundTile(
     val accent = MaterialTheme.colorScheme.primary
     val neu = LocalNeumorphicStyle.current
     val isDark = neu.isDark
+    val resources = LocalResources.current
+    val displayTitle = localizedSleepSoundTitle(resources, sound)
     val (c1, c2) = sleepMoodColors(sound.id, isDark)
     val iconTint = sleepIconTint(sound.id, isDark)
     val shape = RoundedCornerShape(20.dp)
-    val stateLabel = when {
-        isPlaying -> "playing, tap to pause"
-        isSelected -> "paused, tap to resume"
-        else -> "tap to play"
-    }
+    val tileDesc = stringResource(
+        when {
+            isPlaying -> R.string.sleep_sound_tile_playing_desc
+            isSelected -> R.string.sleep_sound_tile_paused_desc
+            else -> R.string.sleep_sound_tile_idle_desc
+        },
+        displayTitle,
+    )
     val borderBrush = when {
         isSelected -> Brush.verticalGradient(listOf(accent.copy(alpha = 0.90f), accent.copy(alpha = 0.55f)))
         neu.isFlatHighContrast -> Brush.verticalGradient(listOf(neu.bevelLight, neu.bevelLight))
@@ -341,7 +357,7 @@ private fun SleepSoundTile(
             )
             .semantics(mergeDescendants = true) {
                 selected = isSelected
-                contentDescription = "${sound.title}, $stateLabel"
+                contentDescription = tileDesc
             }
             .selectable(selected = isSelected, role = Role.Button, onClick = onClick)
             .padding(14.dp),
@@ -369,7 +385,9 @@ private fun SleepSoundTile(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
-                        if (isPlaying) "ACTIVE" else "PAUSED",
+                        stringResource(
+                            if (isPlaying) R.string.sleep_sounds_badge_active else R.string.sleep_sounds_badge_paused,
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
                         fontWeight = FontWeight.Bold,
                         color = if (isDark) Color(0xFFF4F6FA) else Color(0xFF121722),
@@ -390,7 +408,7 @@ private fun SleepSoundTile(
                 modifier = Modifier.size(34.dp),
             )
             Text(
-                text = sound.title,
+                text = displayTitle,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 color = if (isDark) Color(0xFFF4F6FA) else Color(0xFF121722),

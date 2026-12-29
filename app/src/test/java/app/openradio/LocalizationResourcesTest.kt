@@ -17,6 +17,8 @@ import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackErrorKind
 import app.openradio.domain.PlaybackErrorReason
 import app.openradio.domain.PodcastTag
+import app.openradio.domain.SleepSound
+import app.openradio.domain.SleepSoundCatalog
 import app.openradio.domain.StreamFeed
 import app.openradio.playback.SessionKeys
 import app.openradio.playback.putCastError
@@ -34,7 +36,9 @@ import app.openradio.ui.localizedFeedLabel
 import app.openradio.ui.localizedFeedQualityBadge
 import app.openradio.ui.localizedPlaybackError
 import app.openradio.ui.localizedPodcastCategoryLabel
+import app.openradio.ui.localizedSleepSoundTitle
 import app.openradio.ui.podcastFeedErrorMessage
+import app.openradio.ui.sleepSoundTitleRes
 import app.openradio.ui.sortedCountriesForDisplay
 import java.io.File
 import java.util.Calendar
@@ -732,6 +736,107 @@ class LocalizationResourcesTest {
         val catErr = UiMessage.PodcastCategoryLoadError(PodcastTag("apple:1533", "Science"))
         assertEquals("Couldn’t load shows for Science.", catErr.resolve(en))
         assertEquals("No se pudieron cargar los programas de Ciencia.", catErr.resolve(esUs))
+    }
+
+    @Test
+    fun batch5SleepSoundsTimerAndCreditsLocalizationAndUnchangedIds() {
+        val en = contextFor(Locale.US).resources
+        val esUs = contextFor(Locale.forLanguageTag("es-US")).resources
+
+        val manifestFile = File("src/main/assets/${SleepSoundCatalog.ASSET_NAME}")
+        val sounds = SleepSoundCatalog.parse(manifestFile.readText())
+        assertEquals(12, sounds.size)
+
+        val expectedIds = listOf(
+            "rain",
+            "rain-roof",
+            "thunderstorm",
+            "ocean",
+            "campfire",
+            "night",
+            "fan",
+            "forest",
+            "river",
+            "white-noise",
+            "pink-noise",
+            "brown-noise",
+        )
+        assertEquals(expectedIds, sounds.map { it.id })
+
+        val expectedSpanish = mapOf(
+            "rain" to "Lluvia",
+            "rain-roof" to "Lluvia en el techo",
+            "thunderstorm" to "Tormenta eléctrica",
+            "ocean" to "Olas del mar",
+            "campfire" to "Fogata",
+            "night" to "Ambiente nocturno",
+            "fan" to "Aire acondicionado",
+            "forest" to "Ambiente de bosque",
+            "river" to "Agua de río suave",
+            "white-noise" to "Ruido blanco",
+            "pink-noise" to "Ruido rosa",
+            "brown-noise" to "Ruido marrón",
+        )
+
+        for (sound in sounds) {
+            assertTrue("Missing title mapping for ${sound.id}", sleepSoundTitleRes(sound.id) != null)
+            // English display title matches bundled manifest exactly; asset IDs and raw res stay untouched.
+            assertEquals(sound.title, localizedSleepSoundTitle(en, sound))
+            assertEquals(expectedSpanish.getValue(sound.id), localizedSleepSoundTitle(esUs, sound))
+            assertNotEquals(sound.title, localizedSleepSoundTitle(esUs, sound))
+            assertEquals("CC0 1.0", sound.license)
+            assertTrue(sound.creator.isNotBlank())
+        }
+
+        // Unknown ID falls back safely to its manifest title.
+        val unknown = SleepSound(
+            id = "custom-wind",
+            title = "Mountain Wind",
+            res = "sleep_rain",
+            durationMs = 10_000L,
+            license = "CC0 1.0",
+            creator = "Test",
+        )
+        assertEquals("Mountain Wind", localizedSleepSoundTitle(esUs, unknown))
+
+        // Sleep screen controls, countdown, TalkBack, and timer plurals (1 min and plural).
+        assertEquals("Timer", en.getString(R.string.sleep_timer_pill_idle))
+        assertEquals("Temporizador", esUs.getString(R.string.sleep_timer_pill_idle))
+        assertEquals("Sleep timer, 1:00 remaining", en.getString(R.string.sleep_timer_pill_active_desc, "1:00"))
+        assertEquals("Temporizador de apagado, tiempo restante: 1:00", esUs.getString(R.string.sleep_timer_pill_active_desc, "1:00"))
+        assertEquals("Temporizador de apagado, tiempo restante: 1:00", esUs.getString(R.string.now_playing_sleep_timer_left_desc, "1:00"))
+        assertEquals("Fading in 14:59", en.getString(R.string.sleep_sounds_fading_in, "14:59"))
+        assertEquals("Se apaga en 14:59", esUs.getString(R.string.sleep_sounds_fading_in, "14:59"))
+        assertEquals("Playing softly", en.getString(R.string.sleep_sounds_playing_softly))
+        assertEquals("Reproduciendo a bajo volumen", esUs.getString(R.string.sleep_sounds_playing_softly))
+        assertEquals("ACTIVE", en.getString(R.string.sleep_sounds_badge_active))
+        assertEquals("ACTIVO", esUs.getString(R.string.sleep_sounds_badge_active))
+        assertEquals("PAUSED", en.getString(R.string.sleep_sounds_badge_paused))
+        assertEquals("EN PAUSA", esUs.getString(R.string.sleep_sounds_badge_paused))
+        assertEquals("Rain, playing, tap to pause", en.getString(R.string.sleep_sound_tile_playing_desc, "Rain"))
+        assertEquals("Lluvia, reproduciendo, toca para pausar", esUs.getString(R.string.sleep_sound_tile_playing_desc, "Lluvia"))
+        assertEquals("Rain, paused, tap to resume", en.getString(R.string.sleep_sound_tile_paused_desc, "Rain"))
+        assertEquals("Lluvia, en pausa, toca para reanudar", esUs.getString(R.string.sleep_sound_tile_paused_desc, "Lluvia"))
+        assertEquals("Rain, tap to play", en.getString(R.string.sleep_sound_tile_idle_desc, "Rain"))
+        assertEquals("Lluvia, toca para reproducir", esUs.getString(R.string.sleep_sound_tile_idle_desc, "Lluvia"))
+        assertEquals("Nipper FM Sleep", en.getString(R.string.sleep_notification_artist))
+        assertEquals("Nipper FM Sueño", esUs.getString(R.string.sleep_notification_artist))
+        assertEquals("1 minute", en.getQuantityString(R.plurals.sleep_timer_minutes_desc, 1, 1))
+        assertEquals("1 minuto", esUs.getQuantityString(R.plurals.sleep_timer_minutes_desc, 1, 1))
+        assertEquals("15 minutes", en.getQuantityString(R.plurals.sleep_timer_minutes_desc, 15, 15))
+        assertEquals("15 minutos", esUs.getQuantityString(R.plurals.sleep_timer_minutes_desc, 15, 15))
+
+        // Sleep credits labels keep licenses, creator names, and URLs intact.
+        assertEquals("Sleep sound credits", en.getString(R.string.sleep_credits_title))
+        assertEquals("Créditos de sonidos", esUs.getString(R.string.sleep_credits_title))
+        assertTrue(esUs.getString(R.string.sleep_credits_intro).contains("CC0 1.0 (Public Domain Dedication)"))
+        assertTrue(esUs.getString(R.string.sleep_credits_intro).contains("ffmpeg anoisesrc"))
+        assertEquals("Creator: kvgarlic", en.getString(R.string.sleep_credits_creator, "kvgarlic"))
+        assertEquals("Creador: kvgarlic", esUs.getString(R.string.sleep_credits_creator, "kvgarlic"))
+        assertEquals("Licence: CC0 1.0", en.getString(R.string.sleep_credits_license, "CC0 1.0"))
+        assertEquals("Licencia: CC0 1.0", esUs.getString(R.string.sleep_credits_license, "CC0 1.0"))
+        assertEquals("Source: https://freesound.org/s/849800/", en.getString(R.string.sleep_credits_source, "https://freesound.org/s/849800/"))
+        assertEquals("Fuente: https://freesound.org/s/849800/", esUs.getString(R.string.sleep_credits_source, "https://freesound.org/s/849800/"))
     }
 
     companion object {
