@@ -1,12 +1,19 @@
 package app.openradio.playback
 
+import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.test.core.app.ApplicationProvider
 import app.openradio.domain.CastStreamSupport
+import app.openradio.domain.CustomStreamBuilder
 import app.openradio.domain.PodcastEpisodePlayback
 import app.openradio.domain.Station
 import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaMetadata as CastMetadata
 import com.google.android.gms.cast.MediaQueueItem
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -234,5 +241,95 @@ class RadioCastMediaItemConverterTest {
         assertEquals(original.mediaMetadata.artworkUri, restored.mediaMetadata.artworkUri)
         assertEquals(station, restored.toStation())
         assertFalse(restored.mediaMetadata.extras == null)
+    }
+
+    // ---- Translated labels ---------------------------------------------------------------
+
+    private fun spanishResources(): Resources {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val config = Configuration(context.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("es-US"))
+        }
+        return context.createConfigurationContext(config).resources
+    }
+
+    @Test
+    fun translatedEpisodeTitleIsShownButNeverReadBackAsTheStoredTitle() {
+        val resources = spanishResources()
+        val untitled = episode.copy(title = "Untitled episode")
+
+        for (playable in listOf(true, false)) {
+            val item = untitled.toMediaItem(playable = playable, resources = resources)
+            assertEquals("Episodio sin título", item.mediaMetadata.title.toString())
+            assertEquals("Episodio sin título", item.mediaMetadata.displayTitle.toString())
+            assertEquals(untitled, item.toPodcastEpisode())
+        }
+
+        val queueItem = RadioCastMediaItemConverter(resources = resources)
+            .toMediaQueueItem(untitled.toMediaItem(resources = resources))
+        assertEquals("Episodio sin título", queueItem.media!!.metadata!!.getString(CastMetadata.KEY_TITLE))
+        // A fresh converter has no cache, so this also covers the title carried in the Cast payload.
+        assertEquals(untitled, RadioCastMediaItemConverter().toMediaItem(queueItem).toPodcastEpisode())
+    }
+
+    @Test
+    fun translatedCustomStreamLabelIsShownButNeverReadBackAsTheStoredCountry() {
+        val resources = spanishResources()
+        val custom = CustomStreamBuilder.build("Studio Feed", "https://example.com/live.mp3")!!
+
+        val item = custom.toMediaItem(playable = true, resources = resources)
+        assertTrue(item.mediaMetadata.subtitle.toString().startsWith("Transmisión personalizada"))
+        assertEquals("Custom Stream", item.toStation()!!.country)
+
+        val queueItem = RadioCastMediaItemConverter(resources = resources).toMediaQueueItem(item)
+        assertEquals("Transmisión personalizada", queueItem.media!!.metadata!!.getString(CastMetadata.KEY_SUBTITLE))
+        assertEquals("Custom Stream", RadioCastMediaItemConverter().toMediaItem(queueItem).toStation()!!.country)
+    }
+
+    @Test
+    fun translatedPreviewNameIsShownButNeverReadBackAsTheStoredName() {
+        val resources = spanishResources()
+        val preview = CustomStreamBuilder.buildPreview("  ", "https://example.com/live.mp3")!!
+        val shown = "Vista previa de transmisión personalizada"
+        assertEquals("Custom Stream Preview", preview.name)
+
+        val browsable = preview.toMediaItem(playable = false, resources = resources)
+        assertEquals(shown, browsable.mediaMetadata.title.toString())
+        assertEquals(preview, browsable.toStation())
+
+        val item = preview.toMediaItem(playable = true, resources = resources)
+        assertEquals(shown, item.mediaMetadata.displayTitle.toString())
+        // A set title would be parsed as a song that differs from the stored name.
+        assertEquals(null, item.mediaMetadata.title)
+        assertEquals(preview, item.toStation())
+
+        val queueItem = RadioCastMediaItemConverter(resources = resources).toMediaQueueItem(item)
+        assertEquals(shown, queueItem.media!!.metadata!!.getString(CastMetadata.KEY_TITLE))
+        val restored = RadioCastMediaItemConverter().toMediaItem(queueItem)
+        assertEquals(null, restored.mediaMetadata.title)
+        assertEquals(preview, restored.toStation())
+
+        // The stream announcing the stored name is still not a song.
+        val named = item.buildUpon()
+            .setMediaMetadata(item.mediaMetadata.buildUpon().setTitle("Custom Stream Preview").build())
+            .build()
+        val namedQueueItem = RadioCastMediaItemConverter(resources = resources).toMediaQueueItem(named)
+        assertEquals(shown, namedQueueItem.media!!.metadata!!.getString(CastMetadata.KEY_TITLE))
+    }
+
+    @Test
+    fun nameTypedForAPreviewIsNeverTranslated() {
+        val resources = spanishResources()
+        // The second name is the same as the default for an unnamed preview.
+        listOf("Mi radio", "Custom Stream Preview").forEach { typed ->
+            val preview = CustomStreamBuilder.buildPreview(typed, "https://example.com/live.mp3")!!
+            val item = preview.toMediaItem(playable = true, resources = resources)
+
+            assertEquals(typed, item.mediaMetadata.displayTitle.toString())
+            assertEquals(preview, item.toStation())
+            val queueItem = RadioCastMediaItemConverter(resources = resources).toMediaQueueItem(item)
+            assertEquals(typed, queueItem.media!!.metadata!!.getString(CastMetadata.KEY_TITLE))
+            assertEquals(preview, RadioCastMediaItemConverter().toMediaItem(queueItem).toStation())
+        }
     }
 }

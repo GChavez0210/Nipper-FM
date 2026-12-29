@@ -1,5 +1,6 @@
 package app.openradio.playback
 
+import android.content.res.Resources
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -8,6 +9,9 @@ import app.openradio.domain.CastErrorDetail
 import app.openradio.domain.CastErrorReason
 import app.openradio.domain.PodcastEpisodePlayback
 import app.openradio.domain.Station
+import app.openradio.ui.localizedEpisodeTitle
+import app.openradio.ui.localizedStationLocation
+import app.openradio.ui.localizedStationName
 import java.util.Base64
 
 /** Stable media IDs shared by the phone UI, the media session and Android Auto. */
@@ -222,6 +226,7 @@ private const val X_CUSTOM_LOGO = "x_custom_logo"
 
 private const val X_POD_FEED = "x_pod_feed"
 private const val X_POD_EP_ID = "x_pod_ep_id"
+private const val X_POD_TITLE = "x_pod_title"
 private const val X_POD_SHOW = "x_pod_show"
 private const val X_POD_AUTHOR = "x_pod_author"
 private const val X_POD_AUDIO = "x_pod_audio"
@@ -233,6 +238,7 @@ fun Station.toMediaItem(
     playable: Boolean,
     sourceFolder: String? = null,
     groupTitle: String? = null,
+    resources: Resources? = null,
 ): MediaItem {
     val extras = Bundle().apply {
         putString(X_URL, streamUrl)
@@ -252,8 +258,9 @@ fun Station.toMediaItem(
             putString(CarMediaExtras.CONTENT_STYLE_GROUP_TITLE_HINT, groupTitle)
         }
     }
+    val shownName = displayName(resources)
     val subtitleText = buildList {
-        val loc = location
+        val loc = displayLocation(resources)
         if (loc.isNotEmpty()) add(loc)
         val firstTag = tags.firstOrNull { it.isNotBlank() }
         if (firstTag != null && !loc.equals(firstTag, ignoreCase = true)) {
@@ -262,9 +269,10 @@ fun Station.toMediaItem(
     }.joinToString(" · ").ifEmpty { null }
     val metadata = MediaMetadata.Builder()
         // Playable items leave title unset so in-stream ICY track titles can populate it;
-        // displayTitle and station keep the station name for notifications, car and UI.
-        .apply { if (!playable) setTitle(name) }
-        .setDisplayTitle(name)
+        // displayTitle and station keep the station name for notifications, car and UI. Only
+        // displayTitle may be translated; toStation() and track parsing rely on the stored name.
+        .apply { if (!playable) setTitle(shownName) }
+        .setDisplayTitle(shownName)
         .setSubtitle(subtitleText)
         .setStation(name)
         .setArtworkUri(ArtworkContentProvider.toExternalArtworkUri(effectiveLogoUrl))
@@ -314,6 +322,18 @@ fun MediaItem.toStation(): Station? {
     )
 }
 
+/** Name to show; pass [resources] to translate the stored default name of an unnamed preview. */
+internal fun Station.displayName(resources: Resources?): String =
+    resources?.let { localizedStationName(it, this) } ?: name
+
+/** Location line to show; pass [resources] to translate the stored "Custom Stream" label. */
+internal fun Station.displayLocation(resources: Resources?): String =
+    resources?.let { localizedStationLocation(it, this) } ?: location
+
+/** Title to show; pass [resources] to translate the stored "Untitled episode" label. */
+internal fun PodcastEpisodePlayback.displayTitle(resources: Resources?): String =
+    resources?.let { localizedEpisodeTitle(it, title) } ?: title
+
 /** Builds a Media3 [MediaItem] for streaming, seeking, resuming, or browsing a podcast episode. */
 fun PodcastEpisodePlayback.toMediaItem(
     playable: Boolean = true,
@@ -321,10 +341,14 @@ fun PodcastEpisodePlayback.toMediaItem(
     subtitleOverride: String? = null,
     progressFraction: Float? = null,
     completed: Boolean = false,
+    resources: Resources? = null,
 ): MediaItem {
+    val shownTitle = displayTitle(resources)
     val extras = Bundle().apply {
         putString(X_POD_FEED, feedUrl)
         putString(X_POD_EP_ID, episodeId)
+        // The shown title may be translated; saved progress must keep the original.
+        putString(X_POD_TITLE, title)
         putString(X_POD_SHOW, showTitle)
         putString(X_POD_AUTHOR, author)
         putString(X_POD_AUDIO, audioUrl)
@@ -348,8 +372,8 @@ fun PodcastEpisodePlayback.toMediaItem(
         }
     }
     val metadata = MediaMetadata.Builder()
-        .setTitle(title)
-        .setDisplayTitle(title)
+        .setTitle(shownTitle)
+        .setDisplayTitle(shownTitle)
         .setArtist(author ?: showTitle)
         .setAlbumTitle(showTitle)
         .setSubtitle(subtitleOverride ?: showTitle)
@@ -378,7 +402,7 @@ fun MediaItem.toPodcastEpisode(): PodcastEpisodePlayback? {
     val feedUrl = x.getString(X_POD_FEED)?.takeIf { it.isNotBlank() } ?: return null
     val episodeId = x.getString(X_POD_EP_ID)?.takeIf { it.isNotBlank() } ?: return null
     val audioUrl = localConfiguration?.uri?.toString() ?: x.getString(X_POD_AUDIO)?.takeIf { it.isNotBlank() } ?: return null
-    val title = mediaMetadata.title?.toString() ?: mediaMetadata.displayTitle?.toString() ?: "Episode"
+    val title = x.getString(X_POD_TITLE) ?: mediaMetadata.title?.toString() ?: mediaMetadata.displayTitle?.toString() ?: "Episode"
     val showTitle = x.getString(X_POD_SHOW)?.takeIf { it.isNotBlank() }
         ?: mediaMetadata.albumTitle?.toString()
         ?: mediaMetadata.subtitle?.toString()

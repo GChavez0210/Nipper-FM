@@ -23,6 +23,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import app.openradio.R
+import app.openradio.ui.localizedStationName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,7 +62,7 @@ class ListeningRoutineService : Service() {
         }
         if (job?.isActive == true) return START_NOT_STICKY
         val routine = ListeningRoutines(this).list().firstOrNull { it.id == intent?.getStringExtra(ListeningRoutines.EXTRA_ROUTINE) }
-        showNotification(routine?.stationName.orEmpty(), fallback = false)
+        showNotification(routine?.station?.let { localizedStationName(resources, it) }.orEmpty(), fallback = false)
         if (routine == null) {
             stopSelf()
             return START_NOT_STICKY
@@ -115,7 +116,7 @@ class ListeningRoutineService : Service() {
             if (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
             ) return
-            ringFallback(routine.stationName)
+            ringFallback(localizedStationName(resources, routine.station))
         } finally {
             pendingStation = null
             MediaController.releaseFuture(future)

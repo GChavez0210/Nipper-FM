@@ -61,6 +61,7 @@ The app has four tabs: **Explore**, **Favorites**, **Podcasts**, and **Sleep**.
 
 - Swipe through global EQ presets or set a preset for one station. Turn on spatial audio and loudness enhancement where the device supports them. The live spectrum shows only when the device can capture it.
 - Choose a light or dark theme, a dark style, and an accent colour. Tablets and landscape screens show browsing and Now Playing side by side.
+- **Languages.** Both GitHub and Google Play builds support English and U.S. Spanish (`es-US`). On Android 13 and newer, you can pick Nipper FM's language independently in Android's **App languages** settings. Other Spanish locales fall back to the U.S. Spanish translation, and unsupported non-Spanish locales fall back to English. Station names, track titles, and podcast publisher text stay in their original language.
 
 ### In the car
 
@@ -150,6 +151,7 @@ The Play Store bundle needs the Base64 licensing public key from Play Console (*
 - EQ and spatial audio depend on the device's audio effects. The loudness toggle applies a fixed makeup gain. The spectrum is hidden when live FFT capture is unavailable, and this build does not request microphone access.
 - Scheduled listening uses Android's Alarms & reminders access. Wake-up fallback also requires notifications so it can show a Stop action. Routines skip when another station is playing or Android Auto is connected.
 - Sideloaded builds appear in Android Auto only after enabling **Unknown sources** in Android Auto's developer settings.
+- Language switching caveats: active sleep-sound media controls keep the previous language until a sound is restarted; the two fixed launcher shortcuts follow the device language rather than the per-app language; previously pinned station shortcuts keep the long label they were created with; and playback items that were already loaded, including on a Cast receiver, and cached car search results keep the previous language until they are loaded again.
 
 ## License
 

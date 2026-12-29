@@ -189,8 +189,9 @@ class TrackInfoPlayer(
                     val errorMeta = baseMeta.buildUpon()
                         .setTitle(presentation.label)
                         .setDisplayTitle(presentation.label)
+                        // Stored name: controllers drop an artist that only repeats the station.
                         .setArtist(stationName)
-                        .setSubtitle(stationName)
+                        .setSubtitle(item?.mediaMetadata?.displayTitle ?: stationName)
                         .setAlbumTitle(null)
                         .setDescription(null)
                         .setArtworkData(null, null)
@@ -330,7 +331,8 @@ class TrackInfoPlayer(
     }
 
     private fun enrich(base: MediaMetadata, stationMetadata: MediaMetadata?, e: Enrichment): MediaMetadata {
-        val stationName = stationMetadata?.station ?: base.station
+        // An item's displayTitle is its station name in the app language; station is the stored name.
+        val stationName = stationMetadata?.displayTitle ?: stationMetadata?.station ?: base.station
         val track = e.track
         val hasArtist = !track?.artist.isNullOrBlank()
         val builder = base.buildUpon()

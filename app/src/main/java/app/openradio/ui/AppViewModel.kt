@@ -329,9 +329,9 @@ class AppViewModel(
             repo.setFavorite(station, favorite = true, groupName = groupName)
             if (groupName == null) {
                 repo.setStationGroup(station.id, null)
-                showMessage(R.string.msg_station_moved_all_favorites, station.name)
+                showMessage(R.string.msg_station_moved_all_favorites, station)
             } else {
-                showMessage(R.string.msg_station_added_to_collection, station.name, groupName)
+                showMessage(R.string.msg_station_added_to_collection, station, groupName)
             }
         }
     }
@@ -341,12 +341,12 @@ class AppViewModel(
             repo.setStationGroups(station, groups)
             val clean = groups.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
             when (clean.size) {
-                0 -> showMessage(R.string.msg_station_removed_from_collections, station.name)
-                1 -> showMessage(R.string.msg_station_saved_in_collection, station.name, clean.first())
+                0 -> showMessage(R.string.msg_station_removed_from_collections, station)
+                1 -> showMessage(R.string.msg_station_saved_in_collection, station, clean.first())
                 else -> showPluralMessage(
                     R.plurals.msg_station_saved_in_collections,
                     clean.size,
-                    station.name,
+                    station,
                     clean.size,
                 )
             }
@@ -362,7 +362,7 @@ class AppViewModel(
         viewModelScope.launch {
             val updated = repo.setCustomLogo(station, clean)
             playback.updateStationLogo(updated.id, updated.customLogoUrl)
-            showMessage(R.string.msg_station_logo_updated, station.name)
+            showMessage(R.string.msg_station_logo_updated, station)
         }
     }
 
@@ -375,7 +375,7 @@ class AppViewModel(
             }
             val updated = repo.setCustomLogo(station, localUri)
             playback.updateStationLogo(updated.id, updated.customLogoUrl)
-            showMessage(R.string.msg_station_logo_updated, station.name)
+            showMessage(R.string.msg_station_logo_updated, station)
         }
     }
 
@@ -383,12 +383,12 @@ class AppViewModel(
         viewModelScope.launch {
             val updated = repo.setCustomLogo(station, null)
             playback.updateStationLogo(updated.id, null)
-            showMessage(R.string.msg_station_logo_removed, station.name)
+            showMessage(R.string.msg_station_logo_removed, station)
         }
     }
 
     fun previewCustomStream(name: String, url: String): Boolean {
-        val preview = CustomStreamBuilder.build(name.ifBlank { "Custom Stream Preview" }, url)
+        val preview = CustomStreamBuilder.buildPreview(name, url)
         if (preview == null) {
             showMessage(R.string.msg_custom_stream_invalid_url)
             return false

@@ -93,6 +93,7 @@ import app.openradio.ui.components.StationArt
 import app.openradio.ui.components.StationCover
 import app.openradio.ui.components.StationLogoDialog
 import app.openradio.ui.components.StationRow
+import app.openradio.ui.stationDisplayName
 import app.openradio.ui.theme.LocalNeumorphicStyle
 import app.openradio.ui.theme.neuRaised
 
@@ -403,7 +404,7 @@ fun FavoritesScreen(
                                             Icons.Filled.MoreVert,
                                             contentDescription = stringResource(
                                                 R.string.favorites_options_for,
-                                                saved.station.name,
+                                                stationDisplayName(saved.station),
                                             ),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(20.dp),
@@ -450,7 +451,7 @@ fun FavoritesScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            saved.station.name,
+                            stationDisplayName(saved.station),
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -686,7 +687,7 @@ private fun FavoriteGridTile(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = saved.station.name,
+            text = stationDisplayName(saved.station),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
             color = if (isCurrent) accent else MaterialTheme.colorScheme.onSurface,
@@ -725,7 +726,7 @@ private fun QuickPlayTile(
         StationArt(station, 58.dp, cornerRadius = 14.dp)
         Spacer(Modifier.width(10.dp))
         Text(
-            text = station.name,
+            text = stationDisplayName(station),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = if (isCurrent) accent else MaterialTheme.colorScheme.onSurface,
@@ -868,7 +869,7 @@ private fun CarPresetsManagerSheet(
                         StationArt(saved.station, 42.dp, cornerRadius = 10.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            saved.station.name,
+                            stationDisplayName(saved.station),
                             style = MaterialTheme.typography.titleSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -877,18 +878,18 @@ private fun CarPresetsManagerSheet(
                         IconButton(onClick = { onMove(index, index - 1) }, enabled = index > 0, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 Icons.Filled.ArrowUpward,
-                                stringResource(R.string.favorites_move_station_up, saved.station.name),
+                                stringResource(R.string.favorites_move_station_up, stationDisplayName(saved.station)),
                                 modifier = Modifier.size(18.dp),
                             )
                         }
                         IconButton(onClick = { onMove(index, index + 1) }, enabled = index < pinned.lastIndex, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 Icons.Filled.ArrowDownward,
-                                stringResource(R.string.favorites_move_station_down, saved.station.name),
+                                stringResource(R.string.favorites_move_station_down, stationDisplayName(saved.station)),
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                        PinButton(pinned = true, name = saved.station.name, onToggle = { onTogglePin(saved.station, true) })
+                        PinButton(pinned = true, name = stationDisplayName(saved.station), onToggle = { onTogglePin(saved.station, true) })
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 }
@@ -915,13 +916,13 @@ private fun CarPresetsManagerSheet(
                         StationArt(saved.station, 38.dp, cornerRadius = 9.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            saved.station.name,
+                            stationDisplayName(saved.station),
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        PinButton(pinned = false, name = saved.station.name, onToggle = { onTogglePin(saved.station, false) })
+                        PinButton(pinned = false, name = stationDisplayName(saved.station), onToggle = { onTogglePin(saved.station, false) })
                     }
                 }
             }

@@ -77,7 +77,7 @@ private class PlayCastAdapter(
     )
 
     private val cast: Cast = Cast.getSingletonInstance(context)
-    private val converter = RadioCastMediaItemConverter()
+    private val converter = RadioCastMediaItemConverter(resources = context.resources)
     private val remotePlayer: RemoteCastPlayer
     override val player: CastPlayer
 

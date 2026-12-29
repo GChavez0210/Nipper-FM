@@ -731,4 +731,9 @@
     <string name="widget_setup_subtitle">Elige hasta tres emisoras en el orden en que deben aparecer.</string>
     <string name="widget_setup_use_car_presets">Usar accesos directos del auto</string>
     <string name="widget_setup_save_presets">Guardar accesos directos</string>
+
+    <!-- Custom streams & episode fallbacks -->
+    <string name="custom_stream_label">Transmisión personalizada</string>
+    <string name="custom_stream_preview_name">Vista previa de transmisión personalizada</string>
+    <string name="podcasts_untitled_episode">Episodio sin título</string>
 </resources>

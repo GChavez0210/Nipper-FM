@@ -73,6 +73,8 @@ import androidx.core.graphics.drawable.toBitmap
 import app.openradio.R
 import app.openradio.domain.PlaybackStatus
 import app.openradio.domain.Station
+import app.openradio.ui.localizedStationLocation
+import app.openradio.ui.stationDisplayName
 import app.openradio.ui.theme.LocalNeumorphicStyle
 import app.openradio.ui.theme.neuInset
 import app.openradio.ui.theme.neuRaised
@@ -407,7 +409,7 @@ fun StationRow(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    station.name,
+                    stationDisplayName(station),
                     style = MaterialTheme.typography.titleMedium,
                     color = if (isCurrent && !failedLastAttempt) accent else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -428,8 +430,9 @@ fun StationRow(
                     }
                 }
             }
+            val resources = LocalResources.current
             val metaParts = buildList {
-                val loc = station.location
+                val loc = localizedStationLocation(resources, station)
                 if (loc.isNotEmpty()) add(loc)
                 val firstTag = station.tags.firstOrNull { it.isNotBlank() }
                 if (firstTag != null && !loc.equals(firstTag, ignoreCase = true)) {
@@ -468,7 +471,7 @@ fun StationRow(
             }
         }
         trailing()
-        FavoriteButton(isFavorite, station.name, onToggle = onToggleFavorite)
+        FavoriteButton(isFavorite, stationDisplayName(station), onToggle = onToggleFavorite)
     }
 }
 

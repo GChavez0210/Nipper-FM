@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +54,8 @@ import app.openradio.data.StationLogoStorage
 import app.openradio.domain.CustomStreamBuilder
 import app.openradio.domain.Station
 import app.openradio.ui.AppViewModel
+import app.openradio.ui.localizedStationLocation
+import app.openradio.ui.stationDisplayName
 import app.openradio.ui.theme.neuRaised
 
 /**
@@ -92,14 +95,15 @@ fun LastStationShortcutCard(
             }
             Spacer(Modifier.height(2.dp))
             Text(
-                station.name,
+                stationDisplayName(station),
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (station.location.isNotEmpty()) {
+            val loc = localizedStationLocation(LocalResources.current, station)
+            if (loc.isNotEmpty()) {
                 Text(
-                    station.location,
+                    loc,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -285,7 +289,7 @@ fun GroupAssignDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.group_assign_title, station.name)) },
+        title = { Text(stringResource(R.string.group_assign_title, stationDisplayName(station))) },
         text = {
             Column(
                 Modifier
@@ -433,7 +437,7 @@ fun StationLogoDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.station_logo_title, station.name)) },
+        title = { Text(stringResource(R.string.station_logo_title, stationDisplayName(station))) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import app.openradio.R
 import app.openradio.RadioApp
 import app.openradio.domain.Station
+import app.openradio.ui.stationDisplayName
 import app.openradio.ui.theme.AppearancePrefs
 import app.openradio.ui.theme.NipperFmTheme
 
@@ -71,7 +72,10 @@ class WidgetSetupActivity : ComponentActivity() {
                                             if (position >= 0) removeAt(position) else add(station.id)
                                         }
                                     },
-                                    label = { Text(if (position >= 0) "${position + 1}. ${station.name}" else station.name) },
+                                    label = {
+                                        val name = stationDisplayName(station)
+                                        Text(if (position >= 0) "${position + 1}. $name" else name)
+                                    },
                                 )
                             }
                         }

@@ -49,6 +49,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -61,6 +62,8 @@ import app.openradio.R
 import app.openradio.domain.FavoriteReorder
 import app.openradio.domain.SavedStation
 import app.openradio.ui.components.StationArt
+import app.openradio.ui.localizedStationCountry
+import app.openradio.ui.stationDisplayName
 
 /**
  * Drag-and-drop editor for the custom favorites order. Drag a row by its handle, or long-press
@@ -352,12 +355,14 @@ private fun ReorderRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    saved.station.name,
+                    stationDisplayName(saved.station),
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val sub = listOfNotNull(saved.station.country?.takeIf { it.isNotBlank() }).plus(saved.collections).joinToString(" · ")
+                val sub = listOfNotNull(
+                    localizedStationCountry(LocalResources.current, saved.station.country),
+                ).plus(saved.collections).joinToString(" · ")
                 if (sub.isNotEmpty()) {
                     Text(
                         sub,
