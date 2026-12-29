@@ -1,9 +1,9 @@
 package app.openradio.ui.podcasts
 
+import app.openradio.R
 import app.openradio.data.PodcastRepository
 import app.openradio.data.remote.OpmlParser
 import app.openradio.domain.EpisodeProgress
-import app.openradio.domain.FeedLoadException
 import app.openradio.domain.FeedUrlNormalizer
 import app.openradio.domain.PodcastEpisode
 import app.openradio.domain.PodcastEpisodePlayback
@@ -12,6 +12,8 @@ import app.openradio.domain.PodcastShow
 import app.openradio.domain.PodcastSummary
 import app.openradio.domain.PodcastTag
 import app.openradio.playback.PlaybackConnection
+import app.openradio.ui.UiMessage
+import app.openradio.ui.podcastFeedErrorMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,29 +40,29 @@ sealed interface PodcastSearchUi {
     data class Loading(val query: String) : PodcastSearchUi
     data class Results(val query: String, val items: List<PodcastSummary>) : PodcastSearchUi
     data class Empty(val query: String) : PodcastSearchUi
-    data class Error(val query: String, val message: String) : PodcastSearchUi
+    data class Error(val query: String, val message: UiMessage) : PodcastSearchUi
 }
 
 data class PodcastBrowseUi(
     val tags: List<PodcastTag> = emptyList(),
     val tagsLoading: Boolean = false,
-    val tagsError: String? = null,
+    val tagsError: UiMessage? = null,
     val tagsFromCache: Boolean = false,
-    val tagsStaleNotice: String? = null,
+    val tagsStaleNotice: UiMessage? = null,
     val selectedTag: PodcastTag? = null,
     val shows: List<PodcastSummary> = emptyList(),
     val showsLoading: Boolean = false,
-    val showsError: String? = null,
+    val showsError: UiMessage? = null,
     val showsFromCache: Boolean = false,
-    val showsStaleNotice: String? = null,
+    val showsStaleNotice: UiMessage? = null,
 )
 
 data class PodcastTop50Ui(
     val shows: List<PodcastSummary> = emptyList(),
     val loading: Boolean = false,
-    val error: String? = null,
+    val error: UiMessage? = null,
     val fromCache: Boolean = false,
-    val staleNotice: String? = null,
+    val staleNotice: UiMessage? = null,
 )
 
 data class PodcastShowDetailUi(
@@ -72,8 +74,8 @@ data class PodcastShowDetailUi(
     val artworkUrl: String? = null,
     val feed: PodcastFeed? = null,
     val loading: Boolean = true,
-    val error: String? = null,
-    val staleNotice: String? = null,
+    val error: UiMessage? = null,
+    val staleNotice: UiMessage? = null,
 )
 
 /**
@@ -85,7 +87,7 @@ class PodcastsController(
     private val scope: CoroutineScope,
     private val repo: PodcastRepository,
     private val playback: PlaybackConnection,
-    private val onMessage: (String) -> Unit,
+    private val onMessage: (UiMessage) -> Unit,
     private val searchDebounceMs: Long = 350L,
 ) {
     val followedShows: StateFlow<List<PodcastShow>> =
@@ -158,12 +160,12 @@ class PodcastsController(
                     tagsLoading = false,
                     tagsFromCache = result.fromCache,
                     tagsError = if (tags.isEmpty() && cur.tags.isEmpty()) {
-                        result.errorMessage ?: "Couldn't load categories right now."
+                        UiMessage.StringRes(R.string.podcasts_error_load_categories)
                     } else {
                         null
                     },
                     tagsStaleNotice = if (result.refreshFailed && (tags.isNotEmpty() || cur.tags.isNotEmpty())) {
-                        "Showing saved categories · directory unreachable"
+                        UiMessage.StringRes(R.string.podcasts_stale_categories)
                     } else {
                         null
                     },
@@ -263,12 +265,12 @@ class PodcastsController(
                     showsLoading = false,
                     showsFromCache = result.fromCache,
                     showsError = if (result.refreshFailed && shows.isEmpty() && cur.shows.isEmpty()) {
-                        result.errorMessage ?: "Couldn't load shows for ${tag.title}."
+                        UiMessage.PodcastCategoryLoadError(tag)
                     } else {
                         null
                     },
                     showsStaleNotice = if (result.refreshFailed && (shows.isNotEmpty() || cur.shows.isNotEmpty())) {
-                        "Showing saved shows · directory unreachable"
+                        UiMessage.StringRes(R.string.podcasts_stale_shows)
                     } else {
                         null
                     },
@@ -296,12 +298,12 @@ class PodcastsController(
                     loading = false,
                     fromCache = result.fromCache,
                     error = if (shows.isEmpty() && cur.shows.isEmpty()) {
-                        result.errorMessage ?: "Couldn't load Top 50 right now."
+                        UiMessage.StringRes(R.string.podcasts_error_load_top50)
                     } else {
                         null
                     },
                     staleNotice = if (result.refreshFailed && (shows.isNotEmpty() || cur.shows.isNotEmpty())) {
-                        "Showing saved Top 50 · directory unreachable"
+                        UiMessage.StringRes(R.string.podcasts_stale_top50)
                     } else {
                         null
                     },
@@ -347,10 +349,10 @@ class PodcastsController(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             _search.value = PodcastSearchUi.Error(
                 query = trimmed,
-                message = e.message?.takeIf { it.isNotBlank() } ?: "Couldn't reach Podcast Index search.",
+                message = UiMessage.StringRes(R.string.podcasts_error_search),
             )
         }
     }
@@ -361,10 +363,10 @@ class PodcastsController(
         scope.launch {
             if (repo.isFollowedKey(summary.feedUrl, followedKeys.value)) {
                 repo.unfollow(summary.feedUrl)
-                onMessage("Unfollowed ${summary.title}")
+                onMessage(UiMessage.StringRes(R.string.podcasts_msg_unfollowed, listOf(summary.title)))
             } else {
                 val show = repo.followSummary(summary)
-                onMessage("Following ${show.title}")
+                onMessage(UiMessage.StringRes(R.string.podcasts_msg_following, listOf(show.title)))
             }
         }
     }
@@ -373,7 +375,7 @@ class PodcastsController(
         scope.launch {
             if (repo.isFollowedKey(show.feedUrl, followedKeys.value)) {
                 repo.unfollow(show.feedUrl)
-                onMessage("Unfollowed ${show.title}")
+                onMessage(UiMessage.StringRes(R.string.podcasts_msg_unfollowed, listOf(show.title)))
             } else {
                 val summary = PodcastSummary(
                     feedUrl = show.feedUrl,
@@ -384,7 +386,7 @@ class PodcastsController(
                     websiteUrl = show.websiteUrl,
                 )
                 val saved = repo.followSummary(summary)
-                onMessage("Following ${saved.title}")
+                onMessage(UiMessage.StringRes(R.string.podcasts_msg_following, listOf(saved.title)))
             }
         }
     }
@@ -392,36 +394,34 @@ class PodcastsController(
     fun unfollow(feedUrl: String, title: String) {
         scope.launch {
             repo.unfollow(feedUrl)
-            onMessage("Unfollowed $title")
+            onMessage(UiMessage.StringRes(R.string.podcasts_msg_unfollowed, listOf(title)))
         }
     }
 
     /**
      * Validates, fetches, and follows a podcast by publisher RSS URL.
-     * Calls [onSuccess] with the loaded feed or [onError] with a clear user-facing error message.
+     * Calls [onSuccess] with the loaded feed or [onError] with a localized user-facing error message.
      */
     fun followByRssUrl(
         rawUrl: String,
         onSuccess: (PodcastFeed) -> Unit,
-        onError: (String) -> Unit,
+        onError: (UiMessage) -> Unit,
     ) {
         val trimmed = rawUrl.trim()
         if (!FeedUrlNormalizer.isValidHttpUrl(trimmed)) {
-            onError("Enter a valid http:// or https:// RSS feed URL.")
+            onError(UiMessage.StringRes(R.string.podcasts_error_invalid_rss_url))
             return
         }
         scope.launch {
             try {
                 val feed = repo.followByRssUrl(trimmed)
-                onMessage("Following ${feed.show.title}")
+                onMessage(UiMessage.StringRes(R.string.podcasts_msg_following, listOf(feed.show.title)))
                 openLoadedFeed(feed)
                 onSuccess(feed)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: FeedLoadException) {
-                onError(e.message ?: "Couldn't read that RSS feed.")
             } catch (e: Exception) {
-                onError(e.message ?: "Couldn't read that RSS feed.")
+                onError(podcastFeedErrorMessage(e))
             }
         }
     }
@@ -430,30 +430,36 @@ class PodcastsController(
     fun importOpmlXml(
         xml: String,
         onSuccess: (Int) -> Unit,
-        onError: (String) -> Unit,
+        onError: (UiMessage) -> Unit,
     ) {
         scope.launch {
             try {
                 val entries = withContext(Dispatchers.Default) { OpmlParser.parse(xml) }
                 if (entries.isEmpty()) {
-                    onError("No podcast feeds were found in that OPML file.")
+                    onError(UiMessage.StringRes(R.string.podcasts_error_opml_empty))
                     return@launch
                 }
                 val added = repo.importOpml(entries)
                 onMessage(
-                    when {
-                        added == 0 -> "All ${entries.size} podcasts are already followed"
-                        added == 1 -> "Imported 1 podcast"
-                        else -> "Imported $added podcasts"
+                    if (added == 0) {
+                        UiMessage.PluralRes(
+                            R.plurals.podcasts_opml_all_already_followed,
+                            entries.size,
+                            listOf(entries.size),
+                        )
+                    } else {
+                        UiMessage.PluralRes(
+                            R.plurals.podcasts_opml_imported,
+                            added,
+                            listOf(added),
+                        )
                     },
                 )
                 onSuccess(added)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: FeedLoadException) {
-                onError(e.message ?: "Couldn't read that OPML file.")
-            } catch (e: Exception) {
-                onError(e.message ?: "Couldn't read that OPML file.")
+            } catch (_: Exception) {
+                onError(UiMessage.StringRes(R.string.podcasts_error_read_opml))
             }
         }
     }
@@ -575,11 +581,15 @@ class PodcastsController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val msg = e.message?.takeIf { it.isNotBlank() } ?: "Couldn't load episodes from this RSS feed."
+                val msg = podcastFeedErrorMessage(e)
                 _detail.update { cur ->
                     if (cur == null) return@update null
                     if (cur.feed != null) {
-                        cur.copy(loading = false, error = null, staleNotice = "Showing saved episodes · $msg")
+                        cur.copy(
+                            loading = false,
+                            error = null,
+                            staleNotice = UiMessage.StringRes(R.string.podcasts_stale_episodes),
+                        )
                     } else {
                         cur.copy(loading = false, error = msg)
                     }

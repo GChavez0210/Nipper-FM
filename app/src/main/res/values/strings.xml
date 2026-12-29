@@ -367,4 +367,109 @@
     <string name="cast_error_generic_body_station">%1$s failed to load this station. The stream may require redirects, headers, or a codec the Cast receiver doesn’t support.</string>
     <string name="cast_error_generic_body_episode">%1$s failed to load this episode. The stream may require redirects, headers, or a codec the Cast receiver doesn’t support.</string>
     <string name="cast_error_resumed_on_phone">Playback resumed on this phone.</string>
+
+    <!-- Podcasts (Batch 4) -->
+    <string name="podcasts_mode_following">Following</string>
+    <string name="podcasts_mode_discover">Discover</string>
+    <string name="podcasts_add_rss_opml">Add podcast by RSS or OPML</string>
+    <string name="podcasts_search_placeholder">Search podcasts or hosts…</string>
+    <string name="podcasts_top_charts">Top Charts</string>
+    <string name="podcasts_refresh_top_charts">Refresh Top Charts</string>
+    <string name="podcasts_loading_charts">Loading charts…</string>
+    <string name="podcasts_error_top_charts_title">Couldn’t load Top Charts</string>
+    <string name="podcasts_browse_categories">Browse Categories</string>
+    <string name="podcasts_loading_categories">Loading categories…</string>
+    <string name="podcasts_error_categories_title">Couldn’t load categories</string>
+    <string name="podcasts_loading_category">Loading %1$s…</string>
+    <string name="podcasts_loading_shows">Loading shows…</string>
+    <string name="podcasts_error_shows_title">Couldn’t load shows</string>
+    <string name="podcasts_empty_category_title">No shows in this category</string>
+    <string name="podcasts_empty_category_body">Try another category or use the search bar above.</string>
+    <string name="podcasts_searching_for">Searching for “%1$s”…</string>
+    <string name="podcasts_search_empty_title">No podcasts found</string>
+    <string name="podcasts_search_empty_body">No shows matched “%1$s”. Try another term or add the RSS feed directly.</string>
+    <string name="podcasts_add_by_rss_url">Add by RSS URL</string>
+    <string name="podcasts_search_error_title">Search unavailable</string>
+    <string name="podcasts_following_empty_title">No followed shows yet</string>
+    <string name="podcasts_following_empty_body">Explore Top Charts and categories, or paste any publisher RSS feed URL.</string>
+    <string name="podcasts_discover_shows">Discover shows</string>
+    <string name="podcasts_continue_listening">Continue Listening</string>
+    <string name="podcasts_add_rss_or_import_opml">Add RSS feed or import OPML</string>
+    <string name="podcasts_back_desc">Back to Podcasts</string>
+    <string name="podcasts_refresh_episodes_desc">Refresh episodes</string>
+    <string name="podcasts_follow_show">Follow show</string>
+    <string name="podcasts_follow">Follow</string>
+    <string name="podcasts_reading_rss">Reading RSS feed…</string>
+    <string name="podcasts_error_feed_title">Couldn’t read podcast feed</string>
+    <string name="podcasts_no_episodes_title">No playable episodes found</string>
+    <string name="podcasts_no_episodes_body">This RSS feed did not include any audio enclosures.</string>
+    <string name="podcasts_episodes">Episodes</string>
+    <plurals name="podcasts_episode_count">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
+    <plurals name="podcasts_show_count">
+        <item quantity="one">%1$d show</item>
+        <item quantity="other">%1$d shows</item>
+    </plurals>
+    <string name="podcasts_episode_date_pattern">MMM d, yyyy</string>
+    <string name="podcasts_duration_hours_minutes">%1$dh %2$02dm</string>
+    <string name="podcasts_duration_minutes">%1$d min</string>
+    <string name="podcasts_duration_seconds">%1$ds</string>
+    <string name="podcasts_resume_episode_desc">Resume %1$s</string>
+    <string name="podcasts_play_episode_desc">Play %1$s</string>
+    <string name="podcasts_episode_played">Played</string>
+    <string name="podcasts_time_left">%1$s left</string>
+    <string name="podcasts_at_time">At %1$s</string>
+    <string name="podcasts_artwork_desc">Podcast artwork</string>
+    <string name="podcasts_checking_feed">Checking feed…</string>
+    <string name="podcasts_importing_opml">Importing OPML…</string>
+    <string name="podcasts_add_rss_hint">Paste a publisher RSS or Atom feed URL, or import an OPML subscription file.</string>
+    <string name="podcasts_rss_url_label">RSS feed URL</string>
+    <string name="podcasts_import_opml_file">Import OPML file</string>
+
+    <!-- Podcasts controller messages & errors -->
+    <string name="podcasts_msg_following">Following %1$s</string>
+    <string name="podcasts_msg_unfollowed">Unfollowed %1$s</string>
+    <plurals name="podcasts_opml_imported">
+        <item quantity="one">Imported %1$d podcast</item>
+        <item quantity="other">Imported %1$d podcasts</item>
+    </plurals>
+    <plurals name="podcasts_opml_all_already_followed">
+        <item quantity="one">%1$d podcast is already followed</item>
+        <item quantity="other">All %1$d podcasts are already followed</item>
+    </plurals>
+    <string name="podcasts_error_load_categories">Couldn’t load categories right now.</string>
+    <string name="podcasts_stale_categories">Showing saved categories · directory unreachable</string>
+    <string name="podcasts_error_load_shows_for_tag">Couldn’t load shows for %1$s.</string>
+    <string name="podcasts_stale_shows">Showing saved shows · directory unreachable</string>
+    <string name="podcasts_error_load_top50">Couldn’t load Top 50 right now.</string>
+    <string name="podcasts_stale_top50">Showing saved Top 50 · directory unreachable</string>
+    <string name="podcasts_error_search">Couldn’t reach podcast search. Check your connection and try again.</string>
+    <string name="podcasts_error_invalid_rss_url">Enter a valid http:// or https:// RSS feed URL.</string>
+    <string name="podcasts_error_feed_http">Feed server returned HTTP %1$d.</string>
+    <string name="podcasts_error_feed_network">Couldn’t reach the podcast feed. Check your connection and try again.</string>
+    <string name="podcasts_error_feed_malformed">That URL did not return a valid RSS podcast feed.</string>
+    <string name="podcasts_error_read_rss">Couldn’t read that RSS feed.</string>
+    <string name="podcasts_error_opml_empty">No podcast feeds were found in that OPML file.</string>
+    <string name="podcasts_error_read_opml">Couldn’t read that OPML file.</string>
+    <string name="podcasts_error_read_selected_opml">Couldn’t read the selected OPML file.</string>
+    <string name="podcasts_stale_episodes">Showing saved episodes · couldn’t refresh feed</string>
+
+    <!-- Podcast directory categories (Apple genre IDs) -->
+    <string name="podcast_category_news">News</string>
+    <string name="podcast_category_technology">Technology</string>
+    <string name="podcast_category_comedy">Comedy</string>
+    <string name="podcast_category_true_crime">True Crime</string>
+    <string name="podcast_category_society_culture">Society &amp; Culture</string>
+    <string name="podcast_category_business">Business</string>
+    <string name="podcast_category_science">Science</string>
+    <string name="podcast_category_history">History</string>
+    <string name="podcast_category_health_fitness">Health &amp; Fitness</string>
+    <string name="podcast_category_sports">Sports</string>
+    <string name="podcast_category_arts">Arts</string>
+    <string name="podcast_category_education">Education</string>
+    <string name="podcast_category_music">Music</string>
+    <string name="podcast_category_tv_film">TV &amp; Film</string>
+    <string name="podcast_category_fiction">Fiction</string>
 </resources>

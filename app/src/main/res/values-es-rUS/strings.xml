@@ -365,4 +365,109 @@
     <string name="cast_error_generic_body_station">%1$s no pudo cargar esta emisora. La transmisión puede requerir redirecciones, encabezados o un códec no compatible con el receptor Cast.</string>
     <string name="cast_error_generic_body_episode">%1$s no pudo cargar este episodio. La transmisión puede requerir redirecciones, encabezados o un códec no compatible con el receptor Cast.</string>
     <string name="cast_error_resumed_on_phone">La reproducción se reanudó en este teléfono.</string>
+
+    <!-- Podcasts (Batch 4) -->
+    <string name="podcasts_mode_following">Siguiendo</string>
+    <string name="podcasts_mode_discover">Descubrir</string>
+    <string name="podcasts_add_rss_opml">Agregar pódcast mediante RSS u OPML</string>
+    <string name="podcasts_search_placeholder">Buscar pódcasts o presentadores…</string>
+    <string name="podcasts_top_charts">Más populares</string>
+    <string name="podcasts_refresh_top_charts">Actualizar la lista de los más populares</string>
+    <string name="podcasts_loading_charts">Cargando listas…</string>
+    <string name="podcasts_error_top_charts_title">No se pudo cargar la lista de los más populares</string>
+    <string name="podcasts_browse_categories">Explorar categorías</string>
+    <string name="podcasts_loading_categories">Cargando categorías…</string>
+    <string name="podcasts_error_categories_title">No se pudieron cargar las categorías</string>
+    <string name="podcasts_loading_category">Cargando %1$s…</string>
+    <string name="podcasts_loading_shows">Cargando programas…</string>
+    <string name="podcasts_error_shows_title">No se pudieron cargar los programas</string>
+    <string name="podcasts_empty_category_title">No hay programas en esta categoría</string>
+    <string name="podcasts_empty_category_body">Prueba con otra categoría o usa la barra de búsqueda arriba.</string>
+    <string name="podcasts_searching_for">Buscando “%1$s”…</string>
+    <string name="podcasts_search_empty_title">No se encontraron pódcasts</string>
+    <string name="podcasts_search_empty_body">Ningún programa coincidió con “%1$s”. Prueba con otro término o agrega la fuente RSS directamente.</string>
+    <string name="podcasts_add_by_rss_url">Agregar mediante URL de RSS</string>
+    <string name="podcasts_search_error_title">Búsqueda no disponible</string>
+    <string name="podcasts_following_empty_title">Aún no sigues ningún programa</string>
+    <string name="podcasts_following_empty_body">Explora las listas populares y categorías, o pega la URL de cualquier fuente RSS.</string>
+    <string name="podcasts_discover_shows">Descubrir programas</string>
+    <string name="podcasts_continue_listening">Seguir escuchando</string>
+    <string name="podcasts_add_rss_or_import_opml">Agregar fuente RSS o importar OPML</string>
+    <string name="podcasts_back_desc">Volver a Pódcasts</string>
+    <string name="podcasts_refresh_episodes_desc">Actualizar episodios</string>
+    <string name="podcasts_follow_show">Seguir programa</string>
+    <string name="podcasts_follow">Seguir</string>
+    <string name="podcasts_reading_rss">Leyendo fuente RSS…</string>
+    <string name="podcasts_error_feed_title">No se pudo leer la fuente del pódcast</string>
+    <string name="podcasts_no_episodes_title">No se encontraron episodios que se puedan reproducir</string>
+    <string name="podcasts_no_episodes_body">Esta fuente RSS no incluyó archivos de audio reproducibles.</string>
+    <string name="podcasts_episodes">Episodios</string>
+    <plurals name="podcasts_episode_count">
+        <item quantity="one">%1$d episodio</item>
+        <item quantity="other">%1$d episodios</item>
+    </plurals>
+    <plurals name="podcasts_show_count">
+        <item quantity="one">%1$d programa</item>
+        <item quantity="other">%1$d programas</item>
+    </plurals>
+    <string name="podcasts_episode_date_pattern">d MMM yyyy</string>
+    <string name="podcasts_duration_hours_minutes">%1$d h %2$02d min</string>
+    <string name="podcasts_duration_minutes">%1$d min</string>
+    <string name="podcasts_duration_seconds">%1$d s</string>
+    <string name="podcasts_resume_episode_desc">Reanudar %1$s</string>
+    <string name="podcasts_play_episode_desc">Reproducir %1$s</string>
+    <string name="podcasts_episode_played">Reproducido</string>
+    <string name="podcasts_time_left">Tiempo restante: %1$s</string>
+    <string name="podcasts_at_time">Posición: %1$s</string>
+    <string name="podcasts_artwork_desc">Portada del pódcast</string>
+    <string name="podcasts_checking_feed">Verificando fuente…</string>
+    <string name="podcasts_importing_opml">Importando OPML…</string>
+    <string name="podcasts_add_rss_hint">Pega la URL de una fuente RSS o Atom, o importa un archivo de suscripciones OPML.</string>
+    <string name="podcasts_rss_url_label">URL de la fuente RSS</string>
+    <string name="podcasts_import_opml_file">Importar archivo OPML</string>
+
+    <!-- Podcasts controller messages & errors -->
+    <string name="podcasts_msg_following">Siguiendo a %1$s</string>
+    <string name="podcasts_msg_unfollowed">Dejaste de seguir a %1$s</string>
+    <plurals name="podcasts_opml_imported">
+        <item quantity="one">Se importó %1$d pódcast</item>
+        <item quantity="other">Se importaron %1$d pódcasts</item>
+    </plurals>
+    <plurals name="podcasts_opml_all_already_followed">
+        <item quantity="one">Ya sigues %1$d pódcast</item>
+        <item quantity="other">Ya sigues los %1$d pódcasts</item>
+    </plurals>
+    <string name="podcasts_error_load_categories">No se pudieron cargar las categorías en este momento.</string>
+    <string name="podcasts_stale_categories">Mostrando categorías guardadas · directorio no disponible</string>
+    <string name="podcasts_error_load_shows_for_tag">No se pudieron cargar los programas de %1$s.</string>
+    <string name="podcasts_stale_shows">Mostrando programas guardados · directorio no disponible</string>
+    <string name="podcasts_error_load_top50">No se pudieron cargar los 50 más populares en este momento.</string>
+    <string name="podcasts_stale_top50">Mostrando los 50 más populares guardados · directorio no disponible</string>
+    <string name="podcasts_error_search">No se pudo conectar con la búsqueda de pódcasts. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="podcasts_error_invalid_rss_url">Ingresa una URL de fuente RSS http:// o https:// válida.</string>
+    <string name="podcasts_error_feed_http">El servidor de la fuente devolvió HTTP %1$d.</string>
+    <string name="podcasts_error_feed_network">No se pudo conectar con la fuente del pódcast. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="podcasts_error_feed_malformed">Esa URL no devolvió una fuente RSS de pódcast válida.</string>
+    <string name="podcasts_error_read_rss">No se pudo leer esa fuente RSS.</string>
+    <string name="podcasts_error_opml_empty">No se encontraron fuentes de pódcasts en ese archivo OPML.</string>
+    <string name="podcasts_error_read_opml">No se pudo leer ese archivo OPML.</string>
+    <string name="podcasts_error_read_selected_opml">No se pudo leer el archivo OPML seleccionado.</string>
+    <string name="podcasts_stale_episodes">Mostrando episodios guardados · no se pudo actualizar la fuente</string>
+
+    <!-- Podcast directory categories (Apple genre IDs) -->
+    <string name="podcast_category_news">Noticias</string>
+    <string name="podcast_category_technology">Tecnología</string>
+    <string name="podcast_category_comedy">Comedia</string>
+    <string name="podcast_category_true_crime">Crimen real</string>
+    <string name="podcast_category_society_culture">Sociedad y cultura</string>
+    <string name="podcast_category_business">Negocios</string>
+    <string name="podcast_category_science">Ciencia</string>
+    <string name="podcast_category_history">Historia</string>
+    <string name="podcast_category_health_fitness">Salud y bienestar</string>
+    <string name="podcast_category_sports">Deportes</string>
+    <string name="podcast_category_arts">Arte</string>
+    <string name="podcast_category_education">Educación</string>
+    <string name="podcast_category_music">Música</string>
+    <string name="podcast_category_tv_film">TV y cine</string>
+    <string name="podcast_category_fiction">Ficción</string>
 </resources>

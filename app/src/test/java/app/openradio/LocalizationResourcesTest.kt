@@ -10,11 +10,13 @@ import app.openradio.domain.CastFailureClassifier
 import app.openradio.domain.Country
 import app.openradio.domain.FailureKind
 import app.openradio.domain.FavoriteSort
+import app.openradio.domain.FeedLoadException
 import app.openradio.domain.MoodCollection
 import app.openradio.domain.PlaybackErrorClassifier
 import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackErrorKind
 import app.openradio.domain.PlaybackErrorReason
+import app.openradio.domain.PodcastTag
 import app.openradio.domain.StreamFeed
 import app.openradio.playback.SessionKeys
 import app.openradio.playback.putCastError
@@ -23,12 +25,16 @@ import app.openradio.ui.UiMessage
 import app.openradio.ui.countryDisplayName
 import app.openradio.ui.filterPickerOptions
 import app.openradio.ui.formatHistoryTimestamp
+import app.openradio.ui.formatPodcastDate
 import app.openradio.ui.genreDisplayLabel
 import app.openradio.ui.labelRes
 import app.openradio.ui.localizedCastError
+import app.openradio.ui.localizedEpisodeDuration
 import app.openradio.ui.localizedFeedLabel
 import app.openradio.ui.localizedFeedQualityBadge
 import app.openradio.ui.localizedPlaybackError
+import app.openradio.ui.localizedPodcastCategoryLabel
+import app.openradio.ui.podcastFeedErrorMessage
 import app.openradio.ui.sortedCountriesForDisplay
 import java.io.File
 import java.util.Calendar
@@ -622,6 +628,112 @@ class LocalizationResourcesTest {
         assertTrue("Expected 17:45 in Spanish date, got: $esDate", esDate.endsWith(", 17:45"))
     }
 
+    @Test
+    fun batch4PodcastLabelsPluralsDatesAndCategoryMapping() {
+        val enLocale = Locale.US
+        val esUsLocale = Locale.forLanguageTag("es-US")
+        val en = contextFor(enLocale).resources
+        val esUs = contextFor(esUsLocale).resources
+
+        // Mode labels
+        assertEquals("Following", en.getString(R.string.podcasts_mode_following))
+        assertEquals("Siguiendo", esUs.getString(R.string.podcasts_mode_following))
+        assertEquals("Discover", en.getString(R.string.podcasts_mode_discover))
+        assertEquals("Descubrir", esUs.getString(R.string.podcasts_mode_discover))
+
+        // Category display labels stay separate from stored Apple genre tag keys
+        val scienceTag = PodcastTag("apple:1533", "Science", 9)
+        assertEquals("Science", localizedPodcastCategoryLabel(en, scienceTag))
+        assertEquals("Ciencia", localizedPodcastCategoryLabel(esUs, scienceTag))
+        assertEquals("apple:1533", scienceTag.tag)
+
+        val customTag = PodcastTag("custom:indie-radio", "Indie Radio", 1)
+        assertEquals("Indie Radio", localizedPodcastCategoryLabel(esUs, customTag))
+
+        // Plurals for episode counts, show counts, and OPML imports
+        assertEquals("1 episode", en.getQuantityString(R.plurals.podcasts_episode_count, 1, 1))
+        assertEquals("2 episodes", en.getQuantityString(R.plurals.podcasts_episode_count, 2, 2))
+        assertEquals("1 episodio", esUs.getQuantityString(R.plurals.podcasts_episode_count, 1, 1))
+        assertEquals("2 episodios", esUs.getQuantityString(R.plurals.podcasts_episode_count, 2, 2))
+
+        assertEquals("1 show", en.getQuantityString(R.plurals.podcasts_show_count, 1, 1))
+        assertEquals("3 shows", en.getQuantityString(R.plurals.podcasts_show_count, 3, 3))
+        assertEquals("1 programa", esUs.getQuantityString(R.plurals.podcasts_show_count, 1, 1))
+        assertEquals("3 programas", esUs.getQuantityString(R.plurals.podcasts_show_count, 3, 3))
+
+        assertEquals("Imported 1 podcast", UiMessage.PluralRes(R.plurals.podcasts_opml_imported, 1, listOf(1)).resolve(en))
+        assertEquals("Imported 4 podcasts", UiMessage.PluralRes(R.plurals.podcasts_opml_imported, 4, listOf(4)).resolve(en))
+        assertEquals("Se importó 1 pódcast", UiMessage.PluralRes(R.plurals.podcasts_opml_imported, 1, listOf(1)).resolve(esUs))
+        assertEquals("Se importaron 4 pódcasts", UiMessage.PluralRes(R.plurals.podcasts_opml_imported, 4, listOf(4)).resolve(esUs))
+
+        assertEquals("1 podcast is already followed", UiMessage.PluralRes(R.plurals.podcasts_opml_all_already_followed, 1, listOf(1)).resolve(en))
+        assertEquals("All 2 podcasts are already followed", UiMessage.PluralRes(R.plurals.podcasts_opml_all_already_followed, 2, listOf(2)).resolve(en))
+        assertEquals("Ya sigues 1 pódcast", UiMessage.PluralRes(R.plurals.podcasts_opml_all_already_followed, 1, listOf(1)).resolve(esUs))
+        assertEquals("Ya sigues los 2 pódcasts", UiMessage.PluralRes(R.plurals.podcasts_opml_all_already_followed, 2, listOf(2)).resolve(esUs))
+
+        // Podcast episode date formatting: English unchanged ("MMM d, yyyy"), Spanish day-before-month
+        val utc = TimeZone.getTimeZone("UTC")
+        val dec28 = Calendar.getInstance(utc).apply {
+            set(2026, Calendar.DECEMBER, 28, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        assertEquals("Dec 28, 2026", formatPodcastDate(en, dec28, enLocale, utc))
+        val esPodDate = formatPodcastDate(esUs, dec28, esUsLocale, utc)
+        assertTrue("Expected day-before-month in Spanish podcast date, got: $esPodDate", esPodDate.startsWith("28 "))
+        assertTrue("Expected year 2026 in Spanish podcast date, got: $esPodDate", esPodDate.endsWith("2026"))
+
+        // Duration & TalkBack episode action labels
+        assertEquals("1h 05m", localizedEpisodeDuration(en, 3_900_000L))
+        assertEquals("1 h 05 min", localizedEpisodeDuration(esUs, 3_900_000L))
+        assertEquals("12 min", localizedEpisodeDuration(en, 720_000L))
+        assertEquals("12 min", localizedEpisodeDuration(esUs, 720_000L))
+        assertEquals("45s", localizedEpisodeDuration(en, 45_000L))
+        assertEquals("45 s", localizedEpisodeDuration(esUs, 45_000L))
+
+        // One minute must read as well as several, so the Spanish label avoids a verb that changes
+        val oneMinute = localizedEpisodeDuration(esUs, 60_000L)
+        assertEquals("Tiempo restante: 1 min", esUs.getString(R.string.podcasts_time_left, oneMinute))
+        assertEquals("1 min left", en.getString(R.string.podcasts_time_left, localizedEpisodeDuration(en, 60_000L)))
+
+        assertEquals("Play Episode One", en.getString(R.string.podcasts_play_episode_desc, "Episode One"))
+        assertEquals("Reproducir Episode One", esUs.getString(R.string.podcasts_play_episode_desc, "Episode One"))
+        assertEquals("Resume Episode One", en.getString(R.string.podcasts_resume_episode_desc, "Episode One"))
+        assertEquals("Reanudar Episode One", esUs.getString(R.string.podcasts_resume_episode_desc, "Episode One"))
+    }
+
+    @Test
+    fun batch4PodcastFeedErrorMappingNeverLeaksRawExceptionText() {
+        val en = contextFor(Locale.US).resources
+        val esUs = contextFor(Locale.forLanguageTag("es-US")).resources
+
+        val rawCases = listOf(
+            FeedLoadException.InvalidUrl("ftp://raw-secret-url.local/bad"),
+            FeedLoadException.HttpError(404, "Raw Nginx 404 Not Found"),
+            FeedLoadException.NetworkError("java.net.UnknownHostException: raw.internal.host"),
+            FeedLoadException.MalformedFeed("XmlPullParserException: raw parser detail"),
+            RuntimeException("raw unexpected exception payload"),
+        )
+
+        for (error in rawCases) {
+            val msg = podcastFeedErrorMessage(error)
+            val enText = msg.resolve(en)
+            val esText = msg.resolve(esUs)
+            assertTrue(enText.isNotBlank())
+            assertTrue(esText.isNotBlank())
+            assertNotEquals(enText, esText)
+            assertTrue("Raw exception leaked in EN: $enText", !enText.contains("raw", ignoreCase = true))
+            assertTrue("Raw exception leaked in ES: $esText", !esText.contains("raw", ignoreCase = true))
+        }
+
+        val http404 = podcastFeedErrorMessage(FeedLoadException.HttpError(404, "Not Found"))
+        assertEquals("Feed server returned HTTP 404.", http404.resolve(en))
+        assertEquals("El servidor de la fuente devolvió HTTP 404.", http404.resolve(esUs))
+
+        val catErr = UiMessage.PodcastCategoryLoadError(PodcastTag("apple:1533", "Science"))
+        assertEquals("Couldn’t load shows for Science.", catErr.resolve(en))
+        assertEquals("No se pudieron cargar los programas de Ciencia.", catErr.resolve(esUs))
+    }
+
     companion object {
         private val FORMAT_SPECIFIER = Regex("%(?:(\\d+)\\$)?[-#+ 0,(]*\\d*(?:\\.\\d+)?[a-zA-Z]")
 
@@ -649,6 +761,28 @@ class LocalizationResourcesTest {
                     extractPlaceholders(localizedValue),
                 )
             }
+
+            val defaultPlurals = parsePlurals(defaultFile)
+            val localizedPlurals = parsePlurals(localizedFile)
+            assertEquals(
+                "Plurals keys in ${localizedFile.path} must match ${defaultFile.path}",
+                defaultPlurals.keys,
+                localizedPlurals.keys,
+            )
+            for ((key, defaultItems) in defaultPlurals) {
+                val localizedItems = localizedPlurals.getValue(key)
+                assertTrue("Spanish plural $key must define 'one'", localizedItems.containsKey("one"))
+                assertTrue("Spanish plural $key must define 'other'", localizedItems.containsKey("other"))
+                val defaultOther = defaultItems.getValue("other")
+                for ((qty, text) in localizedItems) {
+                    assertTrue("Empty plural item $key[$qty]", text.isNotBlank())
+                    assertEquals(
+                        "Plural placeholders must match for $key[$qty]",
+                        extractPlaceholders(defaultOther),
+                        extractPlaceholders(text),
+                    )
+                }
+            }
         }
 
         private data class StringEntry(val value: String, val translatable: Boolean)
@@ -662,6 +796,24 @@ class LocalizationResourcesTest {
                 val name = el.getAttribute("name")
                 val translatable = el.getAttribute("translatable") != "false"
                 result[name] = StringEntry(el.textContent, translatable)
+            }
+            return result
+        }
+
+        private fun parsePlurals(file: File): Map<String, Map<String, String>> {
+            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+            val nodes = doc.getElementsByTagName("plurals")
+            val result = linkedMapOf<String, Map<String, String>>()
+            for (i in 0 until nodes.length) {
+                val el = nodes.item(i) as Element
+                val name = el.getAttribute("name")
+                val items = linkedMapOf<String, String>()
+                val children = el.getElementsByTagName("item")
+                for (j in 0 until children.length) {
+                    val item = children.item(j) as Element
+                    items[item.getAttribute("quantity")] = item.textContent
+                }
+                result[name] = items
             }
             return result
         }

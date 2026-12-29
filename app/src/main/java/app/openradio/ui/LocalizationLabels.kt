@@ -11,9 +11,11 @@ import app.openradio.domain.CastErrorReason
 import app.openradio.domain.Country
 import app.openradio.domain.DataUsageEstimator
 import app.openradio.domain.FavoriteSort
+import app.openradio.domain.FeedLoadException
 import app.openradio.domain.MoodCollection
 import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackErrorReason
+import app.openradio.domain.PodcastTag
 import app.openradio.domain.StreamFeed
 import java.text.Collator
 import java.text.Normalizer
@@ -40,6 +42,8 @@ sealed interface UiMessage {
 
     data class SwitchedFeed(val feed: StreamFeed) : UiMessage
 
+    data class PodcastCategoryLoadError(val tag: PodcastTag) : UiMessage
+
     fun resolve(resources: Resources): String = when (this) {
         is Literal -> text
         is StringRes -> if (args.isEmpty()) {
@@ -55,6 +59,10 @@ sealed interface UiMessage {
         is SwitchedFeed -> resources.getString(
             R.string.msg_switched_feed,
             localizedFeedQualityBadge(resources, feed),
+        )
+        is PodcastCategoryLoadError -> resources.getString(
+            R.string.podcasts_error_load_shows_for_tag,
+            localizedPodcastCategoryLabel(resources, tag),
         )
     }
 }
@@ -299,4 +307,62 @@ fun localizedCastError(resources: Resources, error: CastErrorDetail): Pair<Strin
     } else {
         base
     }
+}
+
+@StringRes
+fun podcastCategoryLabelRes(tag: String): Int? = when (tag.trim().lowercase(Locale.ROOT)) {
+    "apple:1489", "news" -> R.string.podcast_category_news
+    "apple:1318", "technology" -> R.string.podcast_category_technology
+    "apple:1303", "comedy" -> R.string.podcast_category_comedy
+    "apple:1488", "true-crime" -> R.string.podcast_category_true_crime
+    "apple:1324", "society-culture" -> R.string.podcast_category_society_culture
+    "apple:1321", "business" -> R.string.podcast_category_business
+    "apple:1533", "science" -> R.string.podcast_category_science
+    "apple:1487", "history" -> R.string.podcast_category_history
+    "apple:1512", "health-fitness" -> R.string.podcast_category_health_fitness
+    "apple:1545", "sports" -> R.string.podcast_category_sports
+    "apple:1301", "arts" -> R.string.podcast_category_arts
+    "apple:1304", "education" -> R.string.podcast_category_education
+    "apple:1310", "music" -> R.string.podcast_category_music
+    "apple:1309", "tv-film" -> R.string.podcast_category_tv_film
+    "apple:1483", "fiction" -> R.string.podcast_category_fiction
+    else -> null
+}
+
+/** Localizes known podcast category tags while leaving [PodcastTag.tag] untouched for API calls. */
+fun localizedPodcastCategoryLabel(resources: Resources, tag: PodcastTag): String =
+    podcastCategoryLabelRes(tag.tag)?.let(resources::getString) ?: tag.title
+
+fun formatPodcastDate(
+    resources: Resources,
+    timestampMs: Long,
+    locale: Locale = Locale.getDefault(),
+    timeZone: TimeZone = TimeZone.getDefault(),
+): String {
+    val formatter = SimpleDateFormat(
+        resources.getString(R.string.podcasts_episode_date_pattern),
+        locale,
+    ).apply { this.timeZone = timeZone }
+    return formatter.format(Date(timestampMs))
+}
+
+fun localizedEpisodeDuration(resources: Resources, ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return when {
+        hours > 0L -> resources.getString(R.string.podcasts_duration_hours_minutes, hours, mins)
+        mins > 0L -> resources.getString(R.string.podcasts_duration_minutes, mins)
+        else -> resources.getString(R.string.podcasts_duration_seconds, secs)
+    }
+}
+
+/** Maps podcast RSS/OPML load exceptions to localized resource messages without leaking raw text. */
+fun podcastFeedErrorMessage(error: Throwable): UiMessage = when (error) {
+    is FeedLoadException.InvalidUrl -> UiMessage.StringRes(R.string.podcasts_error_invalid_rss_url)
+    is FeedLoadException.HttpError -> UiMessage.StringRes(R.string.podcasts_error_feed_http, listOf(error.code))
+    is FeedLoadException.NetworkError -> UiMessage.StringRes(R.string.podcasts_error_feed_network)
+    is FeedLoadException.MalformedFeed -> UiMessage.StringRes(R.string.podcasts_error_feed_malformed)
+    else -> UiMessage.StringRes(R.string.podcasts_error_read_rss)
 }

@@ -111,6 +111,7 @@ class AppViewModel(
     private val _messages = MutableStateFlow<UiMessage?>(null)
     val message: StateFlow<UiMessage?> = _messages.asStateFlow()
     fun messageShown() { _messages.value = null }
+    fun showMessage(msg: UiMessage) { _messages.value = msg }
     fun showMessage(msg: String) { _messages.value = UiMessage.Literal(msg) }
     fun showMessage(@StringRes resId: Int, vararg args: Any) {
         _messages.value = UiMessage.StringRes(resId, args.toList())
