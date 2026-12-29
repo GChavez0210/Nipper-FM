@@ -4,12 +4,17 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
+import app.openradio.domain.BackupCodec
+import app.openradio.domain.BackupPayload
+import app.openradio.domain.BufferProfile
 import app.openradio.domain.CastErrorDetail
 import app.openradio.domain.CastErrorReason
 import app.openradio.domain.CastFailureClassifier
 import app.openradio.domain.Country
+import app.openradio.domain.EqPreset
 import app.openradio.domain.FailureKind
 import app.openradio.domain.FavoriteSort
+import app.openradio.domain.FavoritesLayout
 import app.openradio.domain.FeedLoadException
 import app.openradio.domain.MoodCollection
 import app.openradio.domain.PlaybackErrorClassifier
@@ -19,6 +24,7 @@ import app.openradio.domain.PlaybackErrorReason
 import app.openradio.domain.PodcastTag
 import app.openradio.domain.SleepSound
 import app.openradio.domain.SleepSoundCatalog
+import app.openradio.domain.StartTab
 import app.openradio.domain.StreamFeed
 import app.openradio.playback.SessionKeys
 import app.openradio.playback.putCastError
@@ -28,18 +34,26 @@ import app.openradio.ui.countryDisplayName
 import app.openradio.ui.filterPickerOptions
 import app.openradio.ui.formatHistoryTimestamp
 import app.openradio.ui.formatPodcastDate
+import app.openradio.ui.formatRoutineTime
 import app.openradio.ui.genreDisplayLabel
 import app.openradio.ui.labelRes
+import app.openradio.ui.localizedAppearanceSummary
 import app.openradio.ui.localizedCastError
 import app.openradio.ui.localizedEpisodeDuration
 import app.openradio.ui.localizedFeedLabel
 import app.openradio.ui.localizedFeedQualityBadge
+import app.openradio.ui.localizedHourlyDataUsage
 import app.openradio.ui.localizedPlaybackError
 import app.openradio.ui.localizedPodcastCategoryLabel
 import app.openradio.ui.localizedSleepSoundTitle
 import app.openradio.ui.podcastFeedErrorMessage
 import app.openradio.ui.sleepSoundTitleRes
 import app.openradio.ui.sortedCountriesForDisplay
+import app.openradio.ui.subtitleRes
+import app.openradio.ui.theme.Accent
+import app.openradio.ui.theme.AppearancePrefs
+import app.openradio.ui.theme.DarkStyle
+import app.openradio.ui.theme.ThemeMode
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
@@ -837,6 +851,109 @@ class LocalizationResourcesTest {
         assertEquals("Licencia: CC0 1.0", esUs.getString(R.string.sleep_credits_license, "CC0 1.0"))
         assertEquals("Source: https://freesound.org/s/849800/", en.getString(R.string.sleep_credits_source, "https://freesound.org/s/849800/"))
         assertEquals("Fuente: https://freesound.org/s/849800/", esUs.getString(R.string.sleep_credits_source, "https://freesound.org/s/849800/"))
+    }
+
+    @Test
+    fun batch6SettingsAudioRoutinesAboutAndBackupLocalization() {
+        val enLocale = Locale.US
+        val esUsLocale = Locale.forLanguageTag("es-US")
+        val en = contextFor(enLocale).resources
+        val esUs = contextFor(esUsLocale).resources
+
+        // Theme, dark style, accent, buffer, EQ, start tab, and layout enums match English and localize cleanly.
+        for (mode in ThemeMode.entries) {
+            assertEquals(mode.label, en.getString(mode.labelRes()))
+            assertNotEquals(mode.label, esUs.getString(mode.labelRes()))
+        }
+        for (style in DarkStyle.entries) {
+            assertEquals(style.label, en.getString(style.labelRes()))
+            assertEquals(style.subtitle, en.getString(style.subtitleRes()))
+            assertNotEquals(style.label, esUs.getString(style.labelRes()))
+            assertNotEquals(style.subtitle, esUs.getString(style.subtitleRes()))
+        }
+        for (accent in Accent.entries) {
+            assertEquals(accent.label, en.getString(accent.labelRes()))
+            assertTrue(esUs.getString(accent.labelRes()).isNotBlank())
+        }
+        assertEquals("OffWhite", Accent.OffWhite.name)
+        assertEquals("Grafito", esUs.getString(Accent.OffWhite.labelRes()))
+
+        for (profile in BufferProfile.entries) {
+            assertEquals(profile.label, en.getString(profile.labelRes()))
+            assertEquals(profile.subtitle, en.getString(profile.subtitleRes()))
+            assertNotEquals(profile.label, esUs.getString(profile.labelRes()))
+        }
+        for (preset in EqPreset.entries) {
+            assertEquals(preset.label, en.getString(preset.labelRes()))
+            assertNotEquals(preset.label, esUs.getString(preset.labelRes()))
+        }
+        assertEquals("FM cálida", esUs.getString(R.string.eq_preset_warm_broadcast))
+        assertEquals("Desliza para cambiar", esUs.getString(R.string.eq_swipe_hint))
+        // Playback resumes on reconnection, not on disconnection.
+        assertEquals(
+            "Reanuda la reproducción si el dispositivo de audio se vuelve a conectar poco después de desconectarse.",
+            esUs.getString(R.string.settings_resume_headset_sub),
+        )
+        for (tab in StartTab.entries) {
+            assertEquals(tab.label, en.getString(tab.labelRes()))
+            assertNotEquals(tab.label, esUs.getString(tab.labelRes()))
+        }
+        for (layout in FavoritesLayout.entries) {
+            assertEquals(layout.label, en.getString(layout.labelRes()))
+            assertNotEquals(layout.label, esUs.getString(layout.labelRes()))
+        }
+
+        // Backup codec keeps stable enum keys while Restore preview localizes appearance summary.
+        val payload = BackupPayload(
+            themeMode = ThemeMode.System.name,
+            darkStyle = DarkStyle.Obsidian.name,
+            accent = Accent.OffWhite.name,
+        )
+        val roundTripped = BackupCodec.decode(BackupCodec.encode(payload))
+        assertEquals(AppearancePrefs(ThemeMode.System, DarkStyle.Obsidian, Accent.OffWhite), roundTripped.toAppearancePrefs())
+        assertEquals("System • Soft Dark • Graphite", localizedAppearanceSummary(en, roundTripped.toAppearancePrefs()))
+        assertEquals("Sistema • Oscuro suave • Grafito", localizedAppearanceSummary(esUs, roundTripped.toAppearancePrefs()))
+
+        // 12/24-hour routine time formatting across locales.
+        assertEquals("07:05", formatRoutineTime(7, 5, is24Hour = true, locale = enLocale))
+        assertEquals("07:05", formatRoutineTime(7, 5, is24Hour = true, locale = esUsLocale))
+        assertEquals("19:30", formatRoutineTime(19, 30, is24Hour = true, locale = esUsLocale))
+        assertEquals("7:05 AM", formatRoutineTime(7, 5, is24Hour = false, locale = enLocale))
+        assertEquals("7:30 PM", formatRoutineTime(19, 30, is24Hour = false, locale = enLocale))
+        val esMorning = formatRoutineTime(7, 5, is24Hour = false, locale = esUsLocale)
+        assertTrue("Expected 7:05 in Spanish 12h time, got: $esMorning", esMorning.startsWith("7:05"))
+        assertTrue("Expected AM marker in Spanish 12h time, got: $esMorning", esMorning.contains("a", ignoreCase = true))
+
+        // Diagnostics plurals, hourly usage unit, invalid-input hint, About, and ViewModel messages.
+        assertEquals("1 entry.", en.getQuantityString(R.plurals.settings_diagnostics_entries, 1, 1))
+        assertEquals("3 entries.", en.getQuantityString(R.plurals.settings_diagnostics_entries, 3, 3))
+        assertEquals("1 registro.", esUs.getQuantityString(R.plurals.settings_diagnostics_entries, 1, 1))
+        assertEquals("3 registros.", esUs.getQuantityString(R.plurals.settings_diagnostics_entries, 3, 3))
+
+        assertEquals(
+            "~56 MB/hr at 128 kbps on mobile data.",
+            en.getString(R.string.settings_usage_rate_note, localizedHourlyDataUsage(en, 128)),
+        )
+        assertEquals(
+            "~56 MB/h a 128 kbps con datos móviles.",
+            esUs.getString(R.string.settings_usage_rate_note, localizedHourlyDataUsage(esUs, 128)),
+        )
+
+        assertEquals("Select at least one day to save.", en.getString(R.string.routines_days_required_hint))
+        assertEquals("Selecciona al menos un día para guardar.", esUs.getString(R.string.routines_days_required_hint))
+        assertEquals("About", en.getString(R.string.about_title))
+        assertEquals("Acerca de", esUs.getString(R.string.about_title))
+        assertEquals("Sleep sound credits", en.getString(R.string.about_sleep_credits))
+        assertEquals("Créditos de los sonidos para dormir", esUs.getString(R.string.about_sleep_credits))
+
+        assertEquals("Data usage counters reset.", UiMessage.StringRes(R.string.msg_data_usage_reset).resolve(en))
+        assertEquals("Se restablecieron los contadores de uso de datos.", UiMessage.StringRes(R.string.msg_data_usage_reset).resolve(esUs))
+        assertEquals("Playback error log cleared.", UiMessage.StringRes(R.string.msg_error_log_cleared).resolve(en))
+        assertEquals("Se borró el registro de errores de reproducción.", UiMessage.StringRes(R.string.msg_error_log_cleared).resolve(esUs))
+        assertEquals("Backup restored (replaced setup).", UiMessage.StringRes(R.string.msg_backup_restored_replaced).resolve(en))
+        assertEquals("Copia de seguridad restaurada (se reemplazó la configuración).", UiMessage.StringRes(R.string.msg_backup_restored_replaced).resolve(esUs))
+        assertEquals("Backup merged with your current setup.", UiMessage.StringRes(R.string.msg_backup_merged).resolve(en))
+        assertEquals("Copia de seguridad combinada con tu configuración actual.", UiMessage.StringRes(R.string.msg_backup_merged).resolve(esUs))
     }
 
     companion object {

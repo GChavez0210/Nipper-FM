@@ -29,7 +29,7 @@ import app.openradio.ui.openSupportPage
 internal fun AboutScreen(onBack: () -> Unit, onOpenSleepCredits: () -> Unit = {}) {
     val context = LocalContext.current
     Column(modifier = Modifier.fillMaxSize()) {
-        NipperSubTopBar(title = "About", onBack = onBack)
+        NipperSubTopBar(title = stringResource(R.string.about_title), onBack = onBack)
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -39,11 +39,11 @@ internal fun AboutScreen(onBack: () -> Unit, onOpenSleepCredits: () -> Unit = {}
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             NipperLogo(
-                contentDescription = "Nipper FM logo",
+                contentDescription = stringResource(R.string.about_logo_desc),
                 modifier = Modifier.size(172.dp),
             )
             Text(
-                "Nipper FM lets you listen to live radio from around the world. Discover new stations, save your favorites, and quickly return to stations you’ve listened to recently.",
+                stringResource(R.string.about_body),
                 modifier = Modifier.widthIn(max = 480.dp).padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
@@ -55,7 +55,7 @@ internal fun AboutScreen(onBack: () -> Unit, onOpenSleepCredits: () -> Unit = {}
                 }
             }
             TextButton(onClick = onOpenSleepCredits) {
-                Text("Sleep sound credits")
+                Text(stringResource(R.string.about_sleep_credits))
             }
         }
     }

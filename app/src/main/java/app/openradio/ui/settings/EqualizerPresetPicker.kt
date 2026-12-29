@@ -32,11 +32,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.openradio.R
 import app.openradio.domain.EqPreset
+import app.openradio.ui.labelRes
 import app.openradio.ui.theme.neuInset
 import app.openradio.ui.theme.tabular
 import kotlin.math.abs
@@ -74,9 +77,9 @@ internal fun EqualizerPresetPicker(preset: EqPreset, onSelect: (EqPreset) -> Uni
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Equalizer", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.eq_title), style = MaterialTheme.typography.titleMedium)
             Text(
-                "Swipe curve to switch",
+                stringResource(R.string.eq_swipe_hint),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -101,16 +104,16 @@ internal fun EqualizerPresetPicker(preset: EqPreset, onSelect: (EqPreset) -> Uni
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { select.value(-1) }, enabled = preset.ordinal > 0) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous EQ preset")
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.eq_previous_desc))
             }
             Text(
-                preset.label,
+                stringResource(preset.labelRes()),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
             )
             IconButton(onClick = { select.value(1) }, enabled = preset.ordinal < presets.lastIndex) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next EQ preset")
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.eq_next_desc))
             }
         }
     }
@@ -124,6 +127,7 @@ private fun EqualizerCurve(preset: EqPreset) {
     }
     val accent = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val curveDesc = stringResource(R.string.eq_curve_desc)
 
     Canvas(
         Modifier
@@ -132,7 +136,7 @@ private fun EqualizerCurve(preset: EqPreset) {
             .height(140.dp)
             .neuInset(RoundedCornerShape(18.dp), depth = 3.dp)
             .padding(horizontal = 18.dp, vertical = 16.dp)
-            .semantics { contentDescription = "EQ curve. Swipe left or right to change preset." },
+            .semantics { contentDescription = curveDesc },
     ) {
         val center = size.height / 2
         val points = gains.mapIndexed { index, gain ->

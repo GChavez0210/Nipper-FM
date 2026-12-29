@@ -57,4 +57,24 @@ class PlayLocalizationResourcesTest {
             localizedFile = File("src/play/res/values-es-rUS/supporter_strings.xml"),
         )
     }
+
+    @Test
+    fun supporterPendingFailureRetryStatesAndProductIdStayIntact() {
+        val en = contextFor(Locale.US)
+        val esUs = contextFor(Locale.forLanguageTag("es-US"))
+
+        assertEquals("supporter", app.openradio.ui.settings.SUPPORTER_PRODUCT_ID)
+        assertEquals("Your purchase is pending in Google Play.", en.getString(R.string.supporter_pending))
+        assertEquals("Tu compra está pendiente en Google Play.", esUs.getString(R.string.supporter_pending))
+        assertEquals("Confirming your purchase with Google Play…", en.getString(R.string.supporter_confirming))
+        assertEquals("Confirmando tu compra con Google Play…", esUs.getString(R.string.supporter_confirming))
+        assertEquals("Checking Google Play…", en.getString(R.string.supporter_loading))
+        assertEquals("Consultando Google Play…", esUs.getString(R.string.supporter_loading))
+        assertEquals("The badge is currently unavailable from Google Play.", en.getString(R.string.supporter_unavailable))
+        assertEquals("La insignia no está disponible en este momento en Google Play.", esUs.getString(R.string.supporter_unavailable))
+
+        val formattedPrice = "$4.99"
+        val esPrice = esUs.getString(R.string.supporter_price, formattedPrice)
+        assertEquals(1, esPrice.split(formattedPrice).size - 1)
+    }
 }

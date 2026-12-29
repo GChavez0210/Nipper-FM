@@ -441,7 +441,7 @@ class AppViewModel(
     fun resetDataUsage() {
         viewModelScope.launch {
             container.usage.reset()
-            showMessage("Data usage counters reset.")
+            showMessage(R.string.msg_data_usage_reset)
         }
     }
 
@@ -454,7 +454,7 @@ class AppViewModel(
     fun clearErrorLog() {
         viewModelScope.launch {
             container.errorLog.clear()
-            showMessage("Playback error log cleared.")
+            showMessage(R.string.msg_error_log_cleared)
         }
     }
 
@@ -483,7 +483,7 @@ class AppViewModel(
             container.preferences.setThemeMode(prefs.themeMode)
             container.preferences.setDarkStyle(prefs.darkStyle)
             container.preferences.setAccent(prefs.accent)
-            showMessage(if (replace) "Backup restored (replaced setup)." else "Backup merged with your current setup.")
+            showMessage(if (replace) R.string.msg_backup_restored_replaced else R.string.msg_backup_merged)
         }
     }
 

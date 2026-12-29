@@ -506,4 +506,153 @@
     <string name="sleep_credits_license">Licencia: %1$s</string>
     <string name="sleep_credits_source">Fuente: %1$s</string>
     <string name="sleep_credits_modifications">Modificaciones: %1$s</string>
+
+    <!-- Batch 6: Settings, audio, routines, and About -->
+    <string name="about_title">Acerca de</string>
+    <string name="about_logo_desc">Logotipo de Nipper FM</string>
+    <string name="about_body">Nipper FM te permite escuchar radio en vivo de todo el mundo. Descubre nuevas emisoras, guarda tus favoritos y vuelve rápidamente a las emisoras que escuchaste recientemente.</string>
+    <string name="about_sleep_credits">Créditos de los sonidos para dormir</string>
+
+    <string name="settings_section_appearance">Apariencia</string>
+    <string name="settings_section_playback">Reproducción y audio</string>
+    <string name="settings_section_favorites">Favoritos y pantalla de inicio</string>
+    <string name="settings_section_favorites_topbar">Favoritos e inicio</string>
+    <string name="settings_section_routines">Escucha programada</string>
+    <string name="settings_section_backup">Copia de seguridad y diagnóstico</string>
+    <string name="settings_section_backup_topbar">Copia y diagnóstico</string>
+    <string name="settings_about_title">Acerca de Nipper FM</string>
+    <string name="settings_about_subtitle">Versión, créditos y código abierto</string>
+
+    <string name="settings_hub_playback_subtitle">%1$s · EQ: %2$s</string>
+    <string name="settings_hub_favorites_subtitle">Abre en %1$s · Orden: %2$s</string>
+    <string name="settings_hub_auto_subtitle">%1$s · Reproducir inicia: %2$s</string>
+    <string name="settings_hub_auto_tiles">Cuadrícula</string>
+    <string name="settings_hub_auto_list">Filas de lista</string>
+    <string name="settings_hub_routines_subtitle">Alarmas con radio y rutinas recurrentes</string>
+    <string name="settings_hub_backup_subtitle">Copia JSON y registros de errores</string>
+
+    <string name="settings_appearance_preview">Vista previa</string>
+    <string name="settings_appearance_theme">Tema</string>
+    <string name="settings_appearance_dark_surface">Superficie oscura</string>
+    <string name="settings_appearance_accent_color">Color de acento</string>
+    <string name="settings_accent_selected_desc">%1$s, seleccionado</string>
+
+    <string name="theme_mode_system">Sistema</string>
+    <string name="theme_mode_dark">Oscuro</string>
+    <string name="theme_mode_light">Claro</string>
+    <string name="dark_style_obsidian">Oscuro suave</string>
+    <string name="dark_style_obsidian_sub">Superficies oscuras profundas con reflejos táctiles sutiles</string>
+    <string name="dark_style_true_black">Plano de alto contraste</string>
+    <string name="dark_style_true_black_sub">Superficies OLED en negro puro con bordes nítidos</string>
+
+    <string name="accent_cyan">Cian</string>
+    <string name="accent_amber">Ámbar</string>
+    <string name="accent_violet">Violeta</string>
+    <string name="accent_emerald">Esmeralda</string>
+    <string name="accent_crimson">Carmesí</string>
+    <string name="accent_coral">Coral</string>
+    <string name="accent_graphite">Grafito</string>
+    <string name="accent_blue">Azul</string>
+
+    <string name="buffer_profile_standard">Estándar</string>
+    <string name="buffer_profile_standard_sub">Reproducción equilibrada</string>
+    <string name="buffer_profile_cellular">Ahorro celular</string>
+    <string name="buffer_profile_cellular_sub">Menos cortes</string>
+    <string name="buffer_profile_low_latency">Sintonización rápida</string>
+    <string name="buffer_profile_low_latency_sub">Inicia más rápido</string>
+
+    <string name="eq_title">Ecualizador</string>
+    <string name="eq_swipe_hint">Desliza para cambiar</string>
+    <string name="eq_previous_desc">Preajuste anterior del ecualizador</string>
+    <string name="eq_next_desc">Siguiente preajuste del ecualizador</string>
+    <string name="eq_curve_desc">Curva del ecualizador. Desliza a la izquierda o a la derecha para cambiar de preajuste.</string>
+    <string name="eq_preset_flat">Plano</string>
+    <string name="eq_preset_warm_broadcast">FM cálida</string>
+    <string name="eq_preset_voice_clarity">Voz / Charla</string>
+    <string name="eq_preset_bass_boost">Graves profundos</string>
+    <string name="eq_preset_jazz_acoustic">Acústico Hi-Fi</string>
+    <string name="eq_preset_late_night">Noche</string>
+
+    <string name="settings_sound_and_eq">Sonido y ecualizador</string>
+    <string name="settings_spatial_audio">Audio espacial</string>
+    <string name="settings_loudness_norm">Normalización de volumen</string>
+    <string name="settings_streaming_behavior">Transmisión y comportamiento</string>
+    <string name="settings_resume_headset">Reanudar con audífonos</string>
+    <string name="settings_resume_headset_sub">Reanuda la reproducción si el dispositivo de audio se vuelve a conectar poco después de desconectarse.</string>
+    <string name="settings_track_artwork">Buscar portadas de álbumes</string>
+    <string name="settings_track_artwork_sub">Cuando una emisora indica la canción, Nipper FM busca la portada en el catálogo de iTunes. Solo se envían el artista y el título.</string>
+    <string name="settings_buffer_profile">Perfil de búfer</string>
+    <string name="settings_data_usage">Uso de datos</string>
+    <string name="settings_usage_this_month">Este mes</string>
+    <string name="settings_usage_last_month">Mes pasado</string>
+    <string name="settings_usage_rate_note">%1$s a 128 kbps con datos móviles.</string>
+    <string name="settings_usage_mobile_wifi">Datos móviles %1$s · Wi-Fi %2$s</string>
+    <string name="settings_usage_reset_counters">Restablecer contadores</string>
+
+    <string name="settings_open_app_on">Abrir la app en</string>
+    <string name="settings_sort_favorites_by">Ordenar favoritos por</string>
+    <string name="settings_sort_favorites_note">Se guarda entre reinicios. Android Auto muestra tus favoritos y colecciones en este orden, y siguiente y anterior lo siguen. Para tu propio orden, usa el botón de reordenar en Favoritos.</string>
+    <string name="settings_favorites_layout">Diseño</string>
+    <string name="favorites_layout_list">Lista</string>
+    <string name="favorites_layout_grid">Cuadrícula</string>
+    <string name="settings_show_recents">Mostrar reproducciones recientes</string>
+    <string name="settings_show_recents_note">La lista de reproducciones recientes y las emisoras recientes en Reproducción rápida en Favoritos.</string>
+
+    <string name="settings_auto_last_station">Última emisora</string>
+    <string name="settings_auto_last_station_sub">Reanuda lo último que escuchaste</string>
+    <string name="settings_auto_presets">Accesos directos</string>
+    <string name="settings_auto_presets_sub">Tus accesos directos de Android Auto</string>
+    <string name="settings_auto_all_favorites">Todos los favoritos</string>
+    <string name="settings_auto_collection">Colección</string>
+    <string name="settings_auto_empty_collection">Colección vacía</string>
+    <string name="settings_auto_show_tiles">Mostrar accesos directos en cuadrícula</string>
+    <string name="settings_auto_show_tiles_note">Los accesos directos y las listas aparecen como una cuadrícula de logotipos en lugar de filas.</string>
+    <string name="settings_auto_skip_unavailable">Omitir emisoras no disponibles</string>
+    <string name="settings_auto_skip_unavailable_note">Si una emisora no carga en Android Auto, pasa a la siguiente de la lista o vuelve a la que estabas escuchando.</string>
+    <string name="settings_auto_wheel_start">El botón Reproducir del volante inicia</string>
+    <string name="settings_auto_wheel_start_note">También aplica a los botones de reproducción por Bluetooth y a “Reproduce Nipper FM”. Siguiente y anterior recorren la lista elegida y la inician si no hay nada sonando, para volantes sin botón de reproducción. Las colecciones aparecen en Biblioteca en el auto.</string>
+
+    <string name="settings_backup_restore">Copia de seguridad y restauración</string>
+    <string name="settings_backup_restore_note">Guarda o restaura favoritos, colecciones, accesos directos del auto, transmisiones personalizadas y apariencia.</string>
+    <string name="settings_backup_export">Exportar</string>
+    <string name="settings_backup_restore_action">Restaurar</string>
+    <string name="settings_diagnostics">Diagnóstico</string>
+    <string name="settings_diagnostics_note">Los errores de reproducción, reintentos y cambios de fuente se guardan solo en este dispositivo. Exporta el registro para compartirlo al informar un problema.</string>
+    <plurals name="settings_diagnostics_entries">
+        <item quantity="one">%1$d registro.</item>
+        <item quantity="other">%1$d registros.</item>
+    </plurals>
+    <string name="settings_diagnostics_export_log">Exportar registro</string>
+    <string name="settings_diagnostics_clear">Borrar</string>
+
+    <string name="settings_restore_preview_title">Vista previa de restauración</string>
+    <string name="settings_restore_preview_note">Elige cómo restaurar estos elementos.</string>
+    <string name="settings_restore_row_collections">Colecciones</string>
+    <string name="settings_restore_row_car_presets">Accesos directos del auto</string>
+    <string name="settings_restore_row_custom_streams">Transmisiones personalizadas</string>
+    <string name="settings_restore_row_custom_logos">Logotipos personalizados</string>
+    <string name="settings_restore_replace">Reemplazar</string>
+    <string name="settings_restore_merge">Combinar</string>
+
+    <string name="msg_backup_exported">Se exportó la copia de seguridad.</string>
+    <string name="msg_backup_export_failed">No se pudo exportar la copia de seguridad.</string>
+    <string name="msg_error_log_exported">Se exportó el registro de errores.</string>
+    <string name="msg_error_log_export_failed">No se pudo exportar el registro de errores.</string>
+    <string name="msg_backup_invalid">El archivo de copia de seguridad no es válido.</string>
+    <string name="msg_data_usage_reset">Se restablecieron los contadores de uso de datos.</string>
+    <string name="msg_error_log_cleared">Se borró el registro de errores de reproducción.</string>
+    <string name="msg_backup_restored_replaced">Copia de seguridad restaurada (se reemplazó la configuración).</string>
+    <string name="msg_backup_merged">Copia de seguridad combinada con tu configuración actual.</string>
+
+    <string name="routines_intro">Sintoniza automáticamente en los días seleccionados. Las rutinas para despertar comienzan suavemente y usan el sonido de tu alarma si falla la transmisión.</string>
+    <string name="routines_enable_notifications">Activar notificaciones para las alarmas</string>
+    <string name="routines_allow_exact_alarms">Permitir alarmas y recordatorios</string>
+    <string name="routines_wake_up_badge">Despertador</string>
+    <string name="routines_empty_stations">Agrega una emisora a favoritos o reprodúcela para incluirla en una rutina.</string>
+    <string name="routines_add">Agregar rutina</string>
+    <string name="routines_edit">Editar rutina</string>
+    <string name="routines_days">Días</string>
+    <string name="routines_days_required_hint">Selecciona al menos un día para guardar.</string>
+    <string name="routines_wake_up_option">Rutina para despertar</string>
+    <string name="routines_station">Emisora</string>
 </resources>

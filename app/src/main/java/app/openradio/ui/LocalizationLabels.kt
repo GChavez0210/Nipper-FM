@@ -6,21 +6,31 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import app.openradio.R
+import app.openradio.domain.BufferProfile
 import app.openradio.domain.CastErrorDetail
 import app.openradio.domain.CastErrorReason
 import app.openradio.domain.Country
 import app.openradio.domain.DataUsageEstimator
+import app.openradio.domain.EqPreset
 import app.openradio.domain.FavoriteSort
+import app.openradio.domain.FavoritesLayout
 import app.openradio.domain.FeedLoadException
 import app.openradio.domain.MoodCollection
 import app.openradio.domain.PlaybackErrorDetail
 import app.openradio.domain.PlaybackErrorReason
 import app.openradio.domain.PodcastTag
 import app.openradio.domain.SleepSound
+import app.openradio.domain.StartTab
 import app.openradio.domain.StreamFeed
+import app.openradio.ui.theme.Accent
+import app.openradio.ui.theme.AppearancePrefs
+import app.openradio.ui.theme.DarkStyle
+import app.openradio.ui.theme.ThemeMode
 import java.text.Collator
 import java.text.Normalizer
 import java.text.SimpleDateFormat
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -388,3 +398,87 @@ fun sleepSoundTitleRes(id: String): Int? = when (id) {
 /** Localizes bundled sleep sound titles while keeping [SleepSound.id] and asset metadata intact. */
 fun localizedSleepSoundTitle(resources: Resources, sound: SleepSound): String =
     sleepSoundTitleRes(sound.id)?.let(resources::getString) ?: sound.title
+
+@StringRes
+fun ThemeMode.labelRes(): Int = when (this) {
+    ThemeMode.System -> R.string.theme_mode_system
+    ThemeMode.Dark -> R.string.theme_mode_dark
+    ThemeMode.Light -> R.string.theme_mode_light
+}
+
+@StringRes
+fun DarkStyle.labelRes(): Int = when (this) {
+    DarkStyle.Obsidian -> R.string.dark_style_obsidian
+    DarkStyle.TrueBlack -> R.string.dark_style_true_black
+}
+
+@StringRes
+fun DarkStyle.subtitleRes(): Int = when (this) {
+    DarkStyle.Obsidian -> R.string.dark_style_obsidian_sub
+    DarkStyle.TrueBlack -> R.string.dark_style_true_black_sub
+}
+
+@StringRes
+fun Accent.labelRes(): Int = when (this) {
+    Accent.Cyan -> R.string.accent_cyan
+    Accent.Amber -> R.string.accent_amber
+    Accent.Violet -> R.string.accent_violet
+    Accent.Emerald -> R.string.accent_emerald
+    Accent.Crimson -> R.string.accent_crimson
+    Accent.Coral -> R.string.accent_coral
+    Accent.OffWhite -> R.string.accent_graphite
+    Accent.Blue -> R.string.accent_blue
+}
+
+@StringRes
+fun BufferProfile.labelRes(): Int = when (this) {
+    BufferProfile.Standard -> R.string.buffer_profile_standard
+    BufferProfile.Cellular -> R.string.buffer_profile_cellular
+    BufferProfile.LowLatency -> R.string.buffer_profile_low_latency
+}
+
+@StringRes
+fun BufferProfile.subtitleRes(): Int = when (this) {
+    BufferProfile.Standard -> R.string.buffer_profile_standard_sub
+    BufferProfile.Cellular -> R.string.buffer_profile_cellular_sub
+    BufferProfile.LowLatency -> R.string.buffer_profile_low_latency_sub
+}
+
+@StringRes
+fun EqPreset.labelRes(): Int = when (this) {
+    EqPreset.Flat -> R.string.eq_preset_flat
+    EqPreset.WarmBroadcast -> R.string.eq_preset_warm_broadcast
+    EqPreset.VoiceClarity -> R.string.eq_preset_voice_clarity
+    EqPreset.BassBoost -> R.string.eq_preset_bass_boost
+    EqPreset.JazzAcoustic -> R.string.eq_preset_jazz_acoustic
+    EqPreset.LateNight -> R.string.eq_preset_late_night
+}
+
+@StringRes
+fun StartTab.labelRes(): Int = when (this) {
+    StartTab.Explore -> R.string.nav_explore
+    StartTab.Favorites -> R.string.nav_favorites
+    StartTab.Podcasts -> R.string.nav_podcasts
+}
+
+@StringRes
+fun FavoritesLayout.labelRes(): Int = when (this) {
+    FavoritesLayout.List -> R.string.favorites_layout_list
+    FavoritesLayout.Grid -> R.string.favorites_layout_grid
+}
+
+fun localizedAppearanceSummary(resources: Resources, prefs: AppearancePrefs): String =
+    "${resources.getString(prefs.themeMode.labelRes())} • " +
+        "${resources.getString(prefs.darkStyle.labelRes())} • " +
+        resources.getString(prefs.accent.labelRes())
+
+/** Formats a routine's wall-clock time honoring both the device 12/24-hour setting and app locale. */
+fun formatRoutineTime(
+    hour: Int,
+    minute: Int,
+    is24Hour: Boolean,
+    locale: Locale = Locale.getDefault(),
+): String {
+    val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+    return LocalTime.of(hour, minute).format(DateTimeFormatter.ofPattern(pattern, locale))
+}
