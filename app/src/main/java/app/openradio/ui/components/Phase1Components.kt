@@ -44,9 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.openradio.R
 import app.openradio.data.StationLogoStorage
 import app.openradio.domain.CustomStreamBuilder
 import app.openradio.domain.Station
@@ -82,7 +84,7 @@ fun LastStationShortcutCard(
                 Icon(Icons.Filled.History, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    "Resume listening",
+                    stringResource(R.string.resume_listening),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = accent,
@@ -135,16 +137,18 @@ fun CustomStreamDialog(
 
     val urlValid = CustomStreamBuilder.isValidUrl(url)
     val logoValid = logoUrl.isBlank() || StationLogoStorage.isRemoteUrl(logoUrl)
-    val formatHint = when {
-        url.isBlank() -> "Supports HLS (.m3u8), Icecast, and Shoutcast http(s):// streams"
-        !urlValid -> "Enter a valid http:// or https:// stream URL"
-        CustomStreamBuilder.isHlsUrl(url) -> "Detected format: HLS / M3U8 stream"
-        else -> "Detected format: Icecast / Shoutcast direct stream"
-    }
+    val formatHint = stringResource(
+        when {
+            url.isBlank() -> R.string.custom_stream_hint_default
+            !urlValid -> R.string.custom_stream_hint_invalid
+            CustomStreamBuilder.isHlsUrl(url) -> R.string.custom_stream_hint_hls
+            else -> R.string.custom_stream_hint_direct
+        },
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add custom stream") },
+        title = { Text(stringResource(R.string.explore_add_custom_stream)) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -153,16 +157,16 @@ fun CustomStreamDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Station name") },
-                    placeholder = { Text("e.g. SomaFM Groove Salad") },
+                    label = { Text(stringResource(R.string.custom_stream_station_name)) },
+                    placeholder = { Text(stringResource(R.string.custom_stream_station_name_placeholder)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("Stream URL") },
-                    placeholder = { Text("https://.../stream.mp3 or .m3u8") },
+                    label = { Text(stringResource(R.string.custom_stream_url)) },
+                    placeholder = { Text(stringResource(R.string.custom_stream_url_placeholder)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -178,7 +182,7 @@ fun CustomStreamDialog(
                 OutlinedTextField(
                     value = logoUrl,
                     onValueChange = { logoUrl = it },
-                    label = { Text("Logo image URL (optional)") },
+                    label = { Text(stringResource(R.string.custom_stream_logo_url)) },
                     placeholder = { Text("https://.../logo.png") },
                     singleLine = true,
                     isError = !logoValid,
@@ -186,7 +190,7 @@ fun CustomStreamDialog(
                 )
 
                 Text(
-                    "Collections (optional — choose any)",
+                    stringResource(R.string.custom_stream_collections_optional),
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -227,7 +231,7 @@ fun CustomStreamDialog(
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Preview stream")
+                        Text(stringResource(R.string.custom_stream_preview))
                     }
                     if (previewed && ui.station?.isCustom == true) {
                         StatusChip(ui.status, ui.recoveryAttempt, ui.recoveryMax)
@@ -249,11 +253,11 @@ fun CustomStreamDialog(
                 },
                 enabled = name.isNotBlank() && urlValid && logoValid,
             ) {
-                Text("Save to Favorites")
+                Text(stringResource(R.string.custom_stream_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
@@ -281,7 +285,7 @@ fun GroupAssignDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Collections for ${station.name}") },
+        title = { Text(stringResource(R.string.group_assign_title, station.name)) },
         text = {
             Column(
                 Modifier
@@ -290,7 +294,7 @@ fun GroupAssignDialog(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    "A station can belong to multiple collections. Android Auto presets stay independently ordered.",
+                    stringResource(R.string.group_assign_description),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -338,7 +342,7 @@ fun GroupAssignDialog(
                     OutlinedTextField(
                         value = newGroup,
                         onValueChange = { newGroup = it },
-                        placeholder = { Text("New collection") },
+                        placeholder = { Text(stringResource(R.string.favorites_new_collection)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -354,7 +358,10 @@ fun GroupAssignDialog(
                         },
                         enabled = newGroup.isNotBlank(),
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Create collection")
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.group_assign_create_desc),
+                        )
                     }
                 }
                 if (onEditLogo != null) {
@@ -368,7 +375,15 @@ fun GroupAssignDialog(
                     ) {
                         Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (station.customLogoUrl != null) "Change station logo" else "Set custom station logo")
+                        Text(
+                            stringResource(
+                                if (station.customLogoUrl != null) {
+                                    R.string.group_assign_change_logo
+                                } else {
+                                    R.string.favorites_set_custom_logo
+                                },
+                            ),
+                        )
                     }
                 }
             }
@@ -380,11 +395,11 @@ fun GroupAssignDialog(
                     onDismiss()
                 },
             ) {
-                Text("Save")
+                Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
@@ -418,7 +433,7 @@ fun StationLogoDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Logo for ${station.name}") },
+        title = { Text(stringResource(R.string.station_logo_title, station.name)) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -427,11 +442,13 @@ fun StationLogoDialog(
             ) {
                 StationArt(previewStation, 96.dp)
                 Text(
-                    if (station.faviconUrl.isNullOrBlank()) {
-                        "Radio Browser has no logo for this station. Pick an image from your device or enter an image URL. Custom logos are included in backups."
-                    } else {
-                        "Override this station's logo with a device image or an image URL. Custom logos are included in backups."
-                    },
+                    stringResource(
+                        if (station.faviconUrl.isNullOrBlank()) {
+                            R.string.station_logo_missing_hint
+                        } else {
+                            R.string.station_logo_override_hint
+                        },
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -445,12 +462,12 @@ fun StationLogoDialog(
                 ) {
                     Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Choose image from device")
+                    Text(stringResource(R.string.station_logo_choose_device))
                 }
                 OutlinedTextField(
                     value = urlText,
                     onValueChange = { urlText = it },
-                    label = { Text("Or paste image URL") },
+                    label = { Text(stringResource(R.string.station_logo_paste_url)) },
                     placeholder = { Text("https://example.com/logo.png") },
                     singleLine = true,
                     isError = urlText.isNotBlank() && !urlValid,
@@ -458,7 +475,7 @@ fun StationLogoDialog(
                 )
                 if (urlText.isNotBlank() && !urlValid) {
                     Text(
-                        "Enter a valid http:// or https:// image URL.",
+                        stringResource(R.string.station_logo_invalid_url),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -472,7 +489,7 @@ fun StationLogoDialog(
                     ) {
                         Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Remove custom logo")
+                        Text(stringResource(R.string.station_logo_remove))
                     }
                 }
             }
@@ -485,11 +502,11 @@ fun StationLogoDialog(
                 },
                 enabled = urlValid,
             ) {
-                Text("Save URL")
+                Text(stringResource(R.string.station_logo_save_url))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         },
     )
 }

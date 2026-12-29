@@ -49,6 +49,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.openradio.R
 import app.openradio.domain.FavoriteReorder
 import app.openradio.domain.SavedStation
 import app.openradio.ui.components.StationArt
@@ -186,6 +188,11 @@ fun ReorderFavoritesSheet(
         }
     }
 
+    val moveUpLabel = stringResource(R.string.reorder_move_up)
+    val moveToTopLabel = stringResource(R.string.reorder_move_to_top)
+    val moveDownLabel = stringResource(R.string.reorder_move_down)
+    val moveToBottomLabel = stringResource(R.string.reorder_move_to_bottom)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -200,7 +207,7 @@ fun ReorderFavoritesSheet(
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Drag the handle, or long-press a station. Android Auto and next/previous follow this order.",
+                        stringResource(R.string.reorder_instructions),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -211,9 +218,11 @@ fun ReorderFavoritesSheet(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
                 Spacer(Modifier.width(8.dp))
-                FilledTonalButton(onClick = { onSave(order.map { it.station.id }) }) { Text("Save order") }
+                FilledTonalButton(onClick = { onSave(order.map { it.station.id }) }) {
+                    Text(stringResource(R.string.reorder_save_order))
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             LazyColumn(
@@ -239,12 +248,12 @@ fun ReorderFavoritesSheet(
                                 val i = order.indexOfFirst { it.station.id == id }
                                 customActions = buildList {
                                     if (i > 0) {
-                                        add(CustomAccessibilityAction("Move up") { moveTo(i, i - 1); true })
-                                        add(CustomAccessibilityAction("Move to top") { moveTo(i, 0); true })
+                                        add(CustomAccessibilityAction(moveUpLabel) { moveTo(i, i - 1); true })
+                                        add(CustomAccessibilityAction(moveToTopLabel) { moveTo(i, 0); true })
                                     }
                                     if (i in 0 until order.lastIndex) {
-                                        add(CustomAccessibilityAction("Move down") { moveTo(i, i + 1); true })
-                                        add(CustomAccessibilityAction("Move to bottom") { moveTo(i, order.lastIndex); true })
+                                        add(CustomAccessibilityAction(moveDownLabel) { moveTo(i, i + 1); true })
+                                        add(CustomAccessibilityAction(moveToBottomLabel) { moveTo(i, order.lastIndex); true })
                                     }
                                 }
                             },

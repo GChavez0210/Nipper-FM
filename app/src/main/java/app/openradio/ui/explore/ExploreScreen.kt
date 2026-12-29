@@ -65,14 +65,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.openradio.R
 import app.openradio.domain.Country
 import app.openradio.domain.GenreCatalog
 import app.openradio.domain.MoodCollection
 import app.openradio.ui.AppViewModel
+import app.openradio.ui.countryDisplayName
+import app.openradio.ui.filterPickerOptions
+import app.openradio.ui.genreDisplayLabel
+import app.openradio.ui.labelRes
+import app.openradio.ui.localizedGenreLabel
+import app.openradio.ui.sortedCountriesForDisplay
 import app.openradio.ui.components.CompactNeuSearchField
 import app.openradio.ui.components.CustomStreamDialog
 import app.openradio.ui.components.LastStationShortcutCard
@@ -97,7 +107,11 @@ fun ExploreScreen(
     onOpenNowPlaying: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onOpenSleepSounds: () -> Unit = {},
 ) {
+    val resources = LocalResources.current
+    val currentLocale = LocalLocale.current.platformLocale
     val focusManager = LocalFocusManager.current
+    val voicePrompt = stringResource(R.string.explore_voice_prompt)
+    val voiceUnavailable = stringResource(R.string.explore_voice_unavailable)
     val state by vm.explore.state.collectAsState()
     val favoriteIds by vm.favoriteIds.collectAsState()
     val failedIds by vm.failedIds.collectAsState()
@@ -105,9 +119,11 @@ fun ExploreScreen(
     val popularCountryCodes by vm.popularCountryCodes.collectAsState()
     val lastStation by vm.lastStation.collectAsState()
 
-    val genreOptions = remember(filters.tags) {
+    val genreOptions = remember(filters.tags, currentLocale) {
         val tagRanks = filters.tags.withIndex().associate { (rank, tag) -> tag.lowercase() to rank }
-        genres.sortedBy { (_, tag) -> tagRanks[tag] ?: Int.MAX_VALUE }
+        genres
+            .sortedBy { (_, tag) -> tagRanks[tag] ?: Int.MAX_VALUE }
+            .map { (fallback, tag) -> genreDisplayLabel(resources, tag, fallback) to tag }
     }
     val countriesByCode = remember(filters.countries) {
         filters.countries.associateBy { it.code.uppercase() }
@@ -151,20 +167,20 @@ fun ExploreScreen(
     Column(modifier.fillMaxSize()) {
         // Unified editorial top header with Nipper dog mark, Add stream, and Settings
         NipperTopBar(
-            title = "Explore",
+            title = stringResource(R.string.nav_explore),
             showLogo = true,
             actions = {
                 IconButton(onClick = { showCustomStream = true }) {
                     Icon(
                         Icons.Filled.Add,
-                        contentDescription = "Add custom stream",
+                        contentDescription = stringResource(R.string.explore_add_custom_stream),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(
                         Icons.Filled.Settings,
-                        contentDescription = "Settings",
+                        contentDescription = stringResource(R.string.action_settings),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -175,7 +191,7 @@ fun ExploreScreen(
         CompactNeuSearchField(
             value = state.query,
             onValueChange = vm.explore::setQuery,
-            placeholder = "Search station, city, or MHz",
+            placeholder = stringResource(R.string.explore_search_placeholder),
             onSearch = { focusManager.clearFocus() },
             modifier = Modifier
                 .fillMaxWidth()
@@ -188,16 +204,19 @@ fun ExploreScreen(
                                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
                             )
-                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a station, city, callsign, or genre")
+                            putExtra(
+                                RecognizerIntent.EXTRA_PROMPT,
+                                voicePrompt,
+                            )
                         }
                         runCatching { voiceLauncher.launch(intent) }
-                            .onFailure { vm.showMessage("Voice search isn't available on this device.") }
+                            .onFailure { vm.showMessage(voiceUnavailable) }
                     },
                     modifier = Modifier.size(34.dp),
                 ) {
                     Icon(
                         Icons.Filled.Mic,
-                        contentDescription = "Voice search",
+                        contentDescription = stringResource(R.string.explore_voice_search_desc),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
@@ -213,7 +232,7 @@ fun ExploreScreen(
         ) {
             item(key = "chip-trending") {
                 ExplorePillChip(
-                    label = "Trending",
+                    label = stringResource(R.string.explore_chip_trending),
                     selected = state.tag == null && state.query.isBlank(),
                     onClick = {
                         if (state.query.isNotEmpty()) vm.explore.setQuery("")
@@ -225,9 +244,9 @@ fun ExploreScreen(
                 val c = state.country
                 val label = if (c != null) {
                     val flag = countryFlag(c.code)
-                    if (flag != null) "$flag ${c.code.uppercase()}" else c.name
+                    if (flag != null) "$flag ${c.code.uppercase()}" else countryDisplayName(c, currentLocale)
                 } else {
-                    "All countries"
+                    stringResource(R.string.explore_chip_all_countries)
                 }
                 ExplorePillChip(
                     label = label,
@@ -242,10 +261,14 @@ fun ExploreScreen(
             }
             item(key = "chip-genre") {
                 val activeGenreLabel = state.tag?.let { t ->
-                    activeMood?.label ?: genres.firstOrNull { it.second.equals(t, ignoreCase = true) }?.first ?: t
+                    activeMood?.let { stringResource(it.labelRes()) }
+                        ?: genres.firstOrNull { it.second.equals(t, ignoreCase = true) }?.let { (fallback, tag) ->
+                            localizedGenreLabel(tag, fallback)
+                        }
+                        ?: t
                 }
                 ExplorePillChip(
-                    label = activeGenreLabel ?: "All genres",
+                    label = activeGenreLabel ?: stringResource(R.string.explore_chip_all_genres),
                     selected = activeGenreLabel != null,
                     hasDropdown = true,
                     onClick = {
@@ -256,7 +279,7 @@ fun ExploreScreen(
             }
             item(key = "chip-surprise") {
                 ExplorePillChip(
-                    label = "Surprise Me",
+                    label = stringResource(R.string.explore_chip_surprise_me),
                     selected = false,
                     leadingIcon = Icons.Filled.Shuffle,
                     onClick = vm::surpriseMe,
@@ -271,15 +294,15 @@ fun ExploreScreen(
                     strokeWidth = 2.5.dp,
                 )
                 state.error != null -> MessagePanel(
-                    "Directory unavailable",
-                    "Check your connection and try again.",
+                    stringResource(R.string.explore_directory_unavailable),
+                    stringResource(R.string.explore_directory_unavailable_body),
                     modifier = Modifier.align(Alignment.Center),
-                    actionLabel = "Retry",
+                    actionLabel = stringResource(R.string.action_retry),
                     onAction = vm.explore::retry,
                 )
                 state.isEmpty -> MessagePanel(
-                    "No stations found",
-                    "Try another station name, city, or genre.",
+                    stringResource(R.string.explore_no_stations),
+                    stringResource(R.string.explore_no_stations_body),
                     modifier = Modifier.align(Alignment.Center),
                 )
                 else -> LazyColumn(
@@ -301,7 +324,7 @@ fun ExploreScreen(
 
                     if (state.query.isBlank()) {
                         item(key = "mood-carousel-header") {
-                            SectionHeader("Moods & Genres")
+                            SectionHeader(stringResource(R.string.explore_moods_and_genres))
                         }
                         item(key = "mood-carousel") {
                             LazyRow(
@@ -322,12 +345,17 @@ fun ExploreScreen(
 
                     item(key = "results-header") {
                         val headerTitle = when {
-                            activeMood != null && state.query.isBlank() -> activeMood.label
+                            activeMood != null && state.query.isBlank() -> stringResource(activeMood.labelRes())
                             state.tag != null && state.query.isBlank() ->
-                                genres.firstOrNull { it.second == state.tag }?.first ?: state.tag.orEmpty()
-                            state.isTrending && state.country != null -> "Trending in ${state.country!!.name}"
-                            state.isTrending -> "Trending Near You"
-                            else -> "Results"
+                                genres.firstOrNull { it.second == state.tag }?.let { (fallback, tag) ->
+                                    localizedGenreLabel(tag, fallback)
+                                } ?: state.tag.orEmpty()
+                            state.isTrending && state.country != null -> stringResource(
+                                R.string.explore_trending_in,
+                                countryDisplayName(state.country!!, currentLocale),
+                            )
+                            state.isTrending -> stringResource(R.string.explore_trending_near_you)
+                            else -> stringResource(R.string.explore_results)
                         }
                         SectionHeader(headerTitle)
                     }
@@ -371,26 +399,32 @@ fun ExploreScreen(
             val popular = remember(popularCountryCodes, countriesByCode) {
                 popularCountryCodes.mapNotNull { countriesByCode[it] }
             }
+            val countryOptions = remember(filters.countries, currentLocale) {
+                sortedCountriesForDisplay(filters.countries, currentLocale)
+            }
             ModalBottomSheet(onDismissRequest = { sheet = null }) {
                 SearchablePickerSheet(
-                    title = "Country",
-                    options = filters.countries.map { it.name to it },
-                    quickPicks = popular.map { it.flaggedName() to it },
+                    title = stringResource(R.string.explore_picker_country),
+                    filterPlaceholder = stringResource(R.string.explore_picker_filter_country),
+                    options = countryOptions,
+                    quickPicks = popular.map { it.flaggedName(currentLocale) to it },
                     loading = filters.loading,
                     error = filters.error,
                     onRetry = vm::loadFilters,
                     onPick = { vm.explore.setCountry(it); sheet = null },
                     onClear = { vm.explore.setCountry(null); sheet = null },
-                    clearLabel = "All countries",
+                    clearLabel = stringResource(R.string.explore_chip_all_countries),
                     sublabel = { c: Country -> "${c.stationCount}" },
                     flag = { countryFlag(it.code) },
+                    extraSearchText = { it.name },
                 )
             }
         }
         FilterSheet.Genre -> {
             ModalBottomSheet(onDismissRequest = { sheet = null }) {
                 SearchablePickerSheet(
-                    title = "Browse genres",
+                    title = stringResource(R.string.explore_picker_genres),
+                    filterPlaceholder = stringResource(R.string.explore_picker_filter_genres),
                     options = genreOptions,
                     quickPicks = emptyList(),
                     loading = false,
@@ -398,7 +432,7 @@ fun ExploreScreen(
                     onRetry = {},
                     onPick = { vm.explore.setTag(it); sheet = null },
                     onClear = { vm.explore.setTag(null); sheet = null },
-                    clearLabel = "All genres",
+                    clearLabel = stringResource(R.string.explore_chip_all_genres),
                     sublabel = { null },
                 )
             }
@@ -513,7 +547,7 @@ private fun MoodDiscoveryCard(
                 .align(Alignment.TopEnd),
         )
         Text(
-            text = mood.label,
+            text = stringResource(mood.labelRes()),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = if (isDark) Color(0xFFF5F7FB) else Color(0xFF121722),
@@ -549,8 +583,10 @@ private fun moodVisual(mood: MoodCollection, dark: Boolean): Triple<Color, Color
         }
     }
 
-private fun Country.flaggedName(): String =
-    countryFlag(code)?.let { "$it $name" } ?: name
+private fun Country.flaggedName(locale: java.util.Locale): String {
+    val label = countryDisplayName(this, locale)
+    return countryFlag(code)?.let { "$it $label" } ?: label
+}
 
 private fun countryFlag(code: String): String? {
     val letters = code.uppercase()
@@ -563,6 +599,7 @@ private fun countryFlag(code: String): String? {
 @Composable
 private fun <T> SearchablePickerSheet(
     title: String,
+    filterPlaceholder: String,
     options: List<Pair<String, T>>,
     quickPicks: List<Pair<String, T>>,
     loading: Boolean,
@@ -573,11 +610,12 @@ private fun <T> SearchablePickerSheet(
     clearLabel: String,
     sublabel: (T) -> String?,
     flag: (T) -> String? = { null },
+    extraSearchText: (T) -> String? = { null },
 ) {
     var filter by remember { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
     val filteredOptions = remember(options, filter) {
-        options.filter { it.first.contains(filter, ignoreCase = true) }
+        filterPickerOptions(options, filter, extraSearchText)
     }
     Column(
         Modifier
@@ -597,7 +635,7 @@ private fun <T> SearchablePickerSheet(
         CompactNeuSearchField(
             value = filter,
             onValueChange = { filter = it },
-            placeholder = "Filter ${title.lowercase()}…",
+            placeholder = filterPlaceholder,
             onSearch = { focusManager.clearFocus() },
             modifier = Modifier.fillMaxWidth(),
         )
@@ -618,9 +656,14 @@ private fun <T> SearchablePickerSheet(
             loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(strokeWidth = 2.5.dp)
             }
-            error -> MessagePanel("Couldn't load the list", "", actionLabel = "Retry", onAction = onRetry)
+            error -> MessagePanel(
+                stringResource(R.string.explore_picker_error),
+                "",
+                actionLabel = stringResource(R.string.action_retry),
+                onAction = onRetry,
+            )
             filteredOptions.isEmpty() -> Text(
-                text = "No matches for \"${filter.trim()}\"",
+                text = stringResource(R.string.explore_picker_no_matches, filter.trim()),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 20.dp),

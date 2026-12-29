@@ -35,4 +35,181 @@
     <string name="playback_status_unavailable">No disponible</string>
     <string name="action_play">Reproducir</string>
     <string name="action_pause">Pausar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_close">Cerrar</string>
+    <string name="action_create">Crear</string>
+    <string name="action_retry">Reintentar</string>
+    <string name="action_back">Atrás</string>
+    <string name="action_settings">Configuración</string>
+    <string name="action_options">Opciones</string>
+
+    <!-- Explore -->
+    <string name="explore_add_custom_stream">Agregar transmisión personalizada</string>
+    <string name="explore_search_placeholder">Buscar por emisora, ciudad o MHz</string>
+    <string name="explore_voice_prompt">Di el nombre de una emisora, una ciudad, un indicativo o un género</string>
+    <string name="explore_voice_unavailable">La búsqueda por voz no está disponible en este dispositivo.</string>
+    <string name="explore_voice_search_desc">Búsqueda por voz</string>
+    <string name="explore_chip_trending">Tendencias</string>
+    <string name="explore_chip_all_countries">Todos los países</string>
+    <string name="explore_chip_all_genres">Todos los géneros</string>
+    <string name="explore_chip_surprise_me">Sorpréndeme</string>
+    <string name="explore_directory_unavailable">Directorio no disponible</string>
+    <string name="explore_directory_unavailable_body">Revisa tu conexión y vuelve a intentarlo.</string>
+    <string name="explore_no_stations">No se encontraron emisoras</string>
+    <string name="explore_no_stations_body">Prueba con otro nombre de emisora, ciudad o género.</string>
+    <string name="explore_moods_and_genres">Estados de ánimo y géneros</string>
+    <string name="explore_trending_in">Tendencias en %1$s</string>
+    <string name="explore_trending_near_you">Tendencias cerca de ti</string>
+    <string name="explore_results">Resultados</string>
+    <string name="explore_picker_country">País</string>
+    <string name="explore_picker_genres">Explorar géneros</string>
+    <string name="explore_picker_filter_country">Filtrar países…</string>
+    <string name="explore_picker_filter_genres">Filtrar géneros…</string>
+    <string name="explore_picker_error">No se pudo cargar la lista</string>
+    <string name="explore_picker_no_matches">No hay coincidencias para “%1$s”</string>
+
+    <!-- Moods & translatable genres -->
+    <string name="mood_chill">Relax y ambiente</string>
+    <string name="mood_focus">Enfoque y lo-fi</string>
+    <string name="mood_late_night">Noche tranquila</string>
+    <string name="mood_jazz">Jazz y soul</string>
+    <string name="mood_classical">Clásica</string>
+    <string name="mood_rock">Indie y rock</string>
+    <string name="mood_electronic">Sintetizador y electrónica</string>
+    <string name="mood_news">Noticias y charla</string>
+
+    <string name="genre_electronic">Electrónica</string>
+    <string name="genre_classical">Clásica</string>
+    <string name="genre_latin">Latina</string>
+    <string name="genre_alternative">Alternativa</string>
+    <string name="genre_ambient">Ambiente</string>
+    <string name="genre_oldies">Clásicos</string>
+    <string name="genre_news">Noticias</string>
+    <string name="genre_talk">Charla</string>
+    <string name="genre_sports">Deportes</string>
+
+    <!-- Favorites -->
+    <string name="favorites_show_list">Mostrar favoritos en una lista</string>
+    <string name="favorites_show_grid">Mostrar favoritos en una cuadrícula</string>
+    <string name="favorites_manage_car_presets">Administrar accesos directos de Android Auto</string>
+    <string name="favorites_empty_title">Aún no tienes favoritos</string>
+    <string name="favorites_empty_body">Toca el corazón en cualquier emisora de Explorar para guardarla aquí o agrega una URL de transmisión personalizada.</string>
+    <string name="favorites_filter_placeholder">Filtrar favoritos</string>
+    <string name="favorites_reorder">Reordenar favoritos</string>
+    <string name="favorites_reorder_group">Reordenar %1$s</string>
+    <string name="favorites_collection_all">Todas (%1$d)</string>
+    <string name="favorites_collection_new_chip">+ Nueva</string>
+    <string name="favorites_collection_delete_chip">Eliminar “%1$s”</string>
+    <string name="favorites_quick_play">Reproducción rápida</string>
+    <string name="favorites_saved_stations">Emisoras guardadas</string>
+    <string name="favorites_no_matches">Sin coincidencias</string>
+    <string name="favorites_no_matches_body">Ningún favorito coincide con “%1$s”.</string>
+    <string name="favorites_empty_collection_title">No hay emisoras en %1$s</string>
+    <string name="favorites_empty_collection_body">Abre el menú de una emisora (⋮) para agregarla a esta colección.</string>
+    <string name="favorites_options_for">Opciones para %1$s</string>
+    <string name="favorites_recently_played">Reproducciones recientes</string>
+    <string name="favorites_not_in_collection">Sin colección</string>
+    <string name="favorites_manage_collections">Administrar colecciones</string>
+    <string name="favorites_manage_collections_hint">Agrégala a una o más colecciones</string>
+    <string name="favorites_remove_car_preset">Quitar de los accesos directos del auto</string>
+    <string name="favorites_pin_car_preset">Fijar en los accesos directos de Android Auto</string>
+    <plurals name="favorites_car_preset_slots">
+        <item quantity="one">%1$d de %2$d espacio usado</item>
+        <item quantity="other">%1$d de %2$d espacios usados</item>
+    </plurals>
+    <string name="favorites_change_custom_logo">Cambiar logotipo personalizado</string>
+    <string name="favorites_set_custom_logo">Personalizar logotipo de la emisora</string>
+    <string name="favorites_custom_logo_subtitle">Elige una imagen del dispositivo o ingresa su URL</string>
+    <string name="favorites_remove_from_favorites">Quitar de favoritos</string>
+    <string name="favorites_remove_from_favorites_subtitle">También la quita de colecciones y accesos directos del auto</string>
+    <string name="favorites_delete_collection_title">¿Eliminar “%1$s”?</string>
+    <string name="favorites_delete_collection_body">Las emisoras de esta colección seguirán en tus Favoritos.</string>
+    <string name="favorites_failed_last_attempt">El último intento falló</string>
+    <string name="favorites_car_presets_title">Accesos directos de Android Auto</string>
+    <string name="favorites_car_presets_subtitle">Los accesos directos ordenados aparecen como mosaicos con el logotipo de la emisora en la pantalla del auto.</string>
+    <string name="favorites_car_presets_empty">Aún no hay accesos directos fijados. Toca el ícono del auto junto a cualquier favorito abajo.</string>
+    <string name="favorites_car_presets_add">Agregar desde Favoritos</string>
+    <string name="favorites_move_station_up">Subir %1$s</string>
+    <string name="favorites_move_station_down">Bajar %1$s</string>
+    <string name="favorites_new_collection">Nueva colección</string>
+    <string name="favorites_collection_name">Nombre de la colección</string>
+
+    <!-- Sort labels -->
+    <string name="sort_recently_added">Más recientes</string>
+    <string name="sort_name">Nombre</string>
+    <string name="sort_country">País</string>
+    <string name="sort_recently_played">Últimos escuchados</string>
+    <string name="sort_custom">Personalizado</string>
+
+    <!-- Reorder sheet -->
+    <string name="reorder_instructions">Arrastra el controlador o mantén presionada una emisora. Android Auto y siguiente/anterior siguen este orden.</string>
+    <string name="reorder_save_order">Guardar orden</string>
+    <string name="reorder_move_up">Subir</string>
+    <string name="reorder_move_to_top">Mover al principio</string>
+    <string name="reorder_move_down">Bajar</string>
+    <string name="reorder_move_to_bottom">Mover al final</string>
+
+    <!-- Shared components -->
+    <string name="album_artwork_desc">Portada del álbum</string>
+    <string name="favorite_remove_desc">Quitar %1$s de favoritos</string>
+    <string name="favorite_add_desc">Agregar %1$s a favoritos</string>
+    <string name="pin_remove_desc">Quitar %1$s de los accesos directos del auto</string>
+    <string name="pin_add_desc">Agregar %1$s a los accesos directos del auto</string>
+    <string name="status_chip_live">EN VIVO</string>
+    <string name="status_chip_replaying">EN DIFERIDO</string>
+    <string name="status_chip_buffering">CARGANDO</string>
+    <string name="status_chip_reconnecting">RECONECTANDO</string>
+    <string name="status_chip_reconnecting_progress">RECONECTANDO %1$d/%2$d</string>
+    <string name="status_chip_paused">EN PAUSA</string>
+    <string name="status_chip_unavailable">NO DISPONIBLE</string>
+    <string name="resume_listening">Seguir escuchando</string>
+    <string name="custom_stream_hint_default">Admite transmisiones HLS (.m3u8), Icecast y Shoutcast http(s)://</string>
+    <string name="custom_stream_hint_invalid">Ingresa una URL de transmisión http:// o https:// válida</string>
+    <string name="custom_stream_hint_hls">Formato detectado: transmisión HLS / M3U8</string>
+    <string name="custom_stream_hint_direct">Formato detectado: transmisión directa Icecast / Shoutcast</string>
+    <string name="custom_stream_station_name">Nombre de la emisora</string>
+    <string name="custom_stream_station_name_placeholder">p. ej., SomaFM Groove Salad</string>
+    <string name="custom_stream_url">URL de la transmisión</string>
+    <string name="custom_stream_url_placeholder">https://…/stream.mp3 o .m3u8</string>
+    <string name="custom_stream_logo_url">URL del logotipo (opcional)</string>
+    <string name="custom_stream_collections_optional">Colecciones (opcional: elige las que quieras)</string>
+    <string name="custom_stream_preview">Probar transmisión</string>
+    <string name="custom_stream_save">Guardar en Favoritos</string>
+    <string name="group_assign_title">Colecciones para %1$s</string>
+    <string name="group_assign_description">Una emisora puede pertenecer a varias colecciones. Los accesos directos de Android Auto mantienen su propio orden.</string>
+    <string name="group_assign_create_desc">Crear colección</string>
+    <string name="group_assign_change_logo">Cambiar logotipo de la emisora</string>
+    <string name="station_logo_title">Logotipo para %1$s</string>
+    <string name="station_logo_missing_hint">Radio Browser no tiene logotipo para esta emisora. Elige una imagen de tu dispositivo o ingresa la URL de una imagen. Los logotipos personalizados se incluyen en las copias de seguridad.</string>
+    <string name="station_logo_override_hint">Reemplaza el logotipo de esta emisora con una imagen del dispositivo o una URL de imagen. Los logotipos personalizados se incluyen en las copias de seguridad.</string>
+    <string name="station_logo_choose_device">Elegir una imagen del dispositivo</string>
+    <string name="station_logo_paste_url">O pega la URL de la imagen</string>
+    <string name="station_logo_invalid_url">Ingresa una URL de imagen http:// o https:// válida.</string>
+    <string name="station_logo_remove">Quitar logotipo personalizado</string>
+    <string name="station_logo_save_url">Guardar URL</string>
+    <string name="search_clear_desc">Borrar búsqueda</string>
+    <string name="live_audio_spectrum_desc">Espectro de audio en vivo</string>
+
+    <!-- Snackbar messages (Explore & Favorites actions) -->
+    <string name="msg_surprise_me">Sorpréndeme: %1$s</string>
+    <string name="msg_surprise_me_empty">Aún no hay emisoras cargadas para elegir.</string>
+    <string name="msg_collection_created">Colección “%1$s” creada</string>
+    <string name="msg_collection_removed">Colección “%1$s” eliminada</string>
+    <string name="msg_station_moved_all_favorites">Se movió %1$s a Todos los favoritos</string>
+    <string name="msg_station_added_to_collection">Se agregó %1$s a %2$s</string>
+    <string name="msg_station_removed_from_collections">Se quitó %1$s de las colecciones</string>
+    <string name="msg_station_saved_in_collection">Se guardó %1$s en %2$s</string>
+    <plurals name="msg_station_saved_in_collections">
+        <item quantity="one">Se guardó %1$s en %2$d colección</item>
+        <item quantity="other">Se guardó %1$s en %2$d colecciones</item>
+    </plurals>
+    <string name="msg_station_logo_updated">Se actualizó el logotipo de %1$s</string>
+    <string name="msg_station_logo_read_error">No se pudo leer la imagen seleccionada.</string>
+    <string name="msg_station_logo_removed">Se quitó el logotipo personalizado de %1$s</string>
+    <string name="msg_custom_stream_invalid_url">Ingresa una URL de transmisión http:// o https:// válida.</string>
+    <string name="msg_custom_stream_name_and_url_required">Ingresa el nombre de la emisora y una URL de transmisión http(s):// válida.</string>
+    <string name="msg_custom_stream_saved">Transmisión personalizada “%1$s” guardada</string>
+    <string name="msg_car_presets_full">Los accesos directos del auto están llenos (%1$d). Desfija uno primero.</string>
 </resources>

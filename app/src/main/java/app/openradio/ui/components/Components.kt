@@ -62,6 +62,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -125,7 +126,7 @@ fun NipperSubTopBar(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    backDescription: String = "Back",
+    backDescription: String = stringResource(R.string.action_back),
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
@@ -236,13 +237,14 @@ fun TrackCover(
             null
         }
     }
+    val artworkDesc = stringResource(R.string.album_artwork_desc)
     val embeddedBitmap = decoded?.takeIf { it.first === artworkBytes }?.second
     val shape = RoundedCornerShape(cornerRadius)
     if (embeddedBitmap != null) {
         Box(modifier.aspectRatio(1f).clip(shape), contentAlignment = Alignment.Center) {
             Image(
                 bitmap = embeddedBitmap,
-                contentDescription = "Album artwork",
+                contentDescription = artworkDesc,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -256,7 +258,7 @@ fun TrackCover(
     Box(modifier.aspectRatio(1f).clip(shape), contentAlignment = Alignment.Center) {
         SubcomposeAsyncImage(
             model = artworkUrl,
-            contentDescription = "Album artwork",
+            contentDescription = artworkDesc,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
             loading = { StationCover(station, Modifier.fillMaxSize(), cornerRadius = cornerRadius) },
@@ -305,7 +307,7 @@ internal fun embeddedArtworkSampleSize(width: Int, height: Int, maxPx: Int): Int
 @Composable
 fun NipperLogo(
     modifier: Modifier = Modifier,
-    contentDescription: String? = "Nipper FM",
+    contentDescription: String? = stringResource(R.string.app_name),
 ) {
     val painter = if (LocalNeumorphicStyle.current.isDark) {
         painterResource(R.drawable.nipper_fm_logo)
@@ -419,7 +421,7 @@ fun StationRow(
                     } else {
                         Icon(
                             Icons.Filled.Pause,
-                            contentDescription = "Paused",
+                            contentDescription = stringResource(R.string.playback_status_paused),
                             tint = accent.copy(alpha = 0.75f),
                             modifier = Modifier.size(13.dp),
                         )
@@ -457,7 +459,7 @@ fun StationRow(
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        "Failed last attempt",
+                        stringResource(R.string.favorites_failed_last_attempt),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = errColor,
@@ -474,7 +476,10 @@ fun StationRow(
 fun FavoriteButton(
     isFavorite: Boolean,
     name: String,
-    description: String = if (isFavorite) "Remove $name from favorites" else "Add $name to favorites",
+    description: String = stringResource(
+        if (isFavorite) R.string.favorite_remove_desc else R.string.favorite_add_desc,
+        name,
+    ),
     onToggle: () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -505,7 +510,10 @@ fun PinButton(pinned: Boolean, name: String, enabled: Boolean = true, onToggle: 
     ) {
         Icon(
             if (pinned) Icons.Filled.DirectionsCar else Icons.Outlined.DirectionsCar,
-            contentDescription = if (pinned) "Remove $name from car presets" else "Add $name to car presets",
+            contentDescription = stringResource(
+                if (pinned) R.string.pin_remove_desc else R.string.pin_add_desc,
+                name,
+            ),
             tint = if (pinned) accent else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
@@ -533,6 +541,7 @@ fun PlayPauseButton(
     } else {
         colors.onPrimary
     }
+    val playPauseDesc = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play)
     Surface(
         onClick = {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -542,7 +551,7 @@ fun PlayPauseButton(
         color = bgColor,
         contentColor = fgColor,
         modifier = modifier.size(size).semantics {
-            contentDescription = if (isPlaying) "Pause" else "Play"
+            contentDescription = playPauseDesc
         },
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -567,11 +576,16 @@ fun StatusChip(
     extraDetail: String? = null,
 ) {
     val (label, icon) = when (status) {
-        PlaybackStatus.Live -> (if (behindLive) "REPLAYING" else "LIVE") to Icons.Outlined.Sensors
-        PlaybackStatus.Buffering -> "BUFFERING" to Icons.Outlined.Sync
-        PlaybackStatus.Reconnecting -> (if (max > 0) "RECONNECTING $attempt/$max" else "RECONNECTING") to Icons.Outlined.Sync
-        PlaybackStatus.Paused -> "PAUSED" to Icons.Filled.Pause
-        PlaybackStatus.Unavailable -> "UNAVAILABLE" to Icons.Outlined.ErrorOutline
+        PlaybackStatus.Live -> stringResource(
+            if (behindLive) R.string.status_chip_replaying else R.string.status_chip_live,
+        ) to Icons.Outlined.Sensors
+        PlaybackStatus.Buffering -> stringResource(R.string.status_chip_buffering) to Icons.Outlined.Sync
+        PlaybackStatus.Reconnecting -> (
+            if (max > 0) stringResource(R.string.status_chip_reconnecting_progress, attempt, max)
+            else stringResource(R.string.status_chip_reconnecting)
+        ) to Icons.Outlined.Sync
+        PlaybackStatus.Paused -> stringResource(R.string.status_chip_paused) to Icons.Filled.Pause
+        PlaybackStatus.Unavailable -> stringResource(R.string.status_chip_unavailable) to Icons.Outlined.ErrorOutline
         PlaybackStatus.None -> return
     }
     val bad = status == PlaybackStatus.Unavailable

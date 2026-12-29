@@ -61,6 +61,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -68,6 +70,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.openradio.R
 import app.openradio.domain.FavoriteSort
 import app.openradio.domain.FavoritesLayout
 import app.openradio.domain.FavoritesQuery
@@ -75,6 +78,7 @@ import app.openradio.domain.PresetOrdering
 import app.openradio.domain.SavedStation
 import app.openradio.domain.Station
 import app.openradio.ui.AppViewModel
+import app.openradio.ui.labelRes
 import app.openradio.ui.components.CompactNeuSearchField
 import app.openradio.ui.components.CustomStreamDialog
 import app.openradio.ui.components.GroupAssignDialog
@@ -148,7 +152,7 @@ fun FavoritesScreen(
         val gridColumns = ((maxWidth.value.toInt() - 32) / GRID_TILE_MIN_DP).coerceIn(3, 8)
         Column(Modifier.fillMaxSize()) {
         NipperTopBar(
-            title = "Favorites",
+            title = stringResource(R.string.nav_favorites),
             actions = {
                 if (favorites.isNotEmpty()) {
                     IconButton(
@@ -158,14 +162,16 @@ fun FavoritesScreen(
                     ) {
                         Icon(
                             if (gridLayout) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
-                            contentDescription = if (gridLayout) "Show favorites as a list" else "Show favorites as a grid",
+                            contentDescription = stringResource(
+                                if (gridLayout) R.string.favorites_show_list else R.string.favorites_show_grid,
+                            ),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     IconButton(onClick = { showCarPresetsSheet = true }) {
                         Icon(
                             Icons.Filled.DirectionsCar,
-                            contentDescription = "Manage Android Auto car presets",
+                            contentDescription = stringResource(R.string.favorites_manage_car_presets),
                             tint = if (pinned.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -173,14 +179,14 @@ fun FavoritesScreen(
                 IconButton(onClick = { showCustomStreamDialog = true }) {
                     Icon(
                         Icons.Filled.Add,
-                        contentDescription = "Add custom stream",
+                        contentDescription = stringResource(R.string.explore_add_custom_stream),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(
                         Icons.Filled.Settings,
-                        contentDescription = "Settings",
+                        contentDescription = stringResource(R.string.action_settings),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -199,9 +205,9 @@ fun FavoritesScreen(
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     MessagePanel(
-                        "No favorites yet",
-                        "Tap the heart on any station in Explore to save it here, or add a custom stream URL.",
-                        actionLabel = "Add custom stream",
+                        stringResource(R.string.favorites_empty_title),
+                        stringResource(R.string.favorites_empty_body),
+                        actionLabel = stringResource(R.string.explore_add_custom_stream),
                         onAction = { showCustomStreamDialog = true },
                     )
                 }
@@ -219,22 +225,22 @@ fun FavoritesScreen(
                     CompactNeuSearchField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = "Filter favorites",
+                        placeholder = stringResource(R.string.favorites_filter_placeholder),
                         onSearch = { focusManager.clearFocus() },
                         modifier = Modifier.weight(1f),
                     )
                     NeuDropdownSelector(
-                        label = sort.label,
+                        label = stringResource(sort.labelRes()),
                         active = sort != FavoriteSort.RecentlyAdded,
                         leadingIcon = Icons.AutoMirrored.Filled.Sort,
-                        options = FavoriteSort.entries.map { NeuMenuOption(it.label, it) },
+                        options = FavoriteSort.entries.map { NeuMenuOption(stringResource(it.labelRes()), it) },
                         onSelect = vm::setFavoriteSort,
                     )
                     if (scopedFavorites.size >= 2) {
                         IconButton(onClick = { showReorderSheet = true }) {
                             Icon(
                                 Icons.Filled.SwapVert,
-                                contentDescription = "Reorder favorites",
+                                contentDescription = stringResource(R.string.favorites_reorder),
                                 tint = if (sort == FavoriteSort.Custom) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
@@ -253,7 +259,7 @@ fun FavoritesScreen(
                 ) {
                     item(key = "col-all") {
                         CollectionChip(
-                            label = "All (${favorites.size})",
+                            label = stringResource(R.string.favorites_collection_all, favorites.size),
                             selected = selectedGroup == null,
                             onClick = { vm.selectGroup(null) },
                         )
@@ -268,7 +274,7 @@ fun FavoritesScreen(
                     }
                     item(key = "col-new") {
                         CollectionChip(
-                            label = "+ New",
+                            label = stringResource(R.string.favorites_collection_new_chip),
                             selected = false,
                             onClick = { showNewGroupDialog = true },
                         )
@@ -276,7 +282,7 @@ fun FavoritesScreen(
                     if (selectedGroup != null) {
                         item(key = "col-delete") {
                             CollectionChip(
-                                label = "Delete \"$selectedGroup\"",
+                                label = stringResource(R.string.favorites_collection_delete_chip, selectedGroup!!),
                                 selected = false,
                                 isDestructive = true,
                                 onClick = { confirmingDeleteGroup = selectedGroup },
@@ -304,7 +310,7 @@ fun FavoritesScreen(
                 // Compact 2-column quick-play grid (like Spotify quick shortcuts)
                 if (searchQuery.isBlank() && selectedGroup == null && quickAccess.size >= 2) {
                     item(key = "quick-grid-header") {
-                        SectionHeader("Quick Play")
+                        SectionHeader(stringResource(R.string.favorites_quick_play))
                     }
                     item(key = "quick-grid") {
                         Column(
@@ -336,7 +342,7 @@ fun FavoritesScreen(
                 if (favorites.isNotEmpty()) {
                     item(key = "fav-list-header") {
                         SectionHeader(
-                            text = selectedGroup ?: "Saved Stations",
+                            text = selectedGroup ?: stringResource(R.string.favorites_saved_stations),
                             trailing = "${filteredFavorites.size}",
                         )
                     }
@@ -344,15 +350,15 @@ fun FavoritesScreen(
                     if (filteredFavorites.isEmpty() && searchQuery.isNotBlank()) {
                         item(key = "fav-no-match") {
                             MessagePanel(
-                                "No matches",
-                                "No favorites match \"${searchQuery.trim()}\".",
+                                stringResource(R.string.favorites_no_matches),
+                                stringResource(R.string.favorites_no_matches_body, searchQuery.trim()),
                             )
                         }
                     } else if (filteredFavorites.isEmpty() && selectedGroup != null) {
                         item(key = "fav-empty-col") {
                             MessagePanel(
-                                "No stations in $selectedGroup",
-                                "Open a station's menu (⋮) to assign it to this collection.",
+                                stringResource(R.string.favorites_empty_collection_title, selectedGroup!!),
+                                stringResource(R.string.favorites_empty_collection_body),
                             )
                         }
                     } else if (gridLayout) {
@@ -395,7 +401,10 @@ fun FavoritesScreen(
                                     ) {
                                         Icon(
                                             Icons.Filled.MoreVert,
-                                            contentDescription = "Options for ${saved.station.name}",
+                                            contentDescription = stringResource(
+                                                R.string.favorites_options_for,
+                                                saved.station.name,
+                                            ),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(20.dp),
                                         )
@@ -407,7 +416,7 @@ fun FavoritesScreen(
                 }
 
                 if (visibleRecents.isNotEmpty() && searchQuery.isBlank() && selectedGroup == null) {
-                    item(key = "recents-header") { SectionHeader("Recently Played") }
+                    item(key = "recents-header") { SectionHeader(stringResource(R.string.favorites_recently_played)) }
                     itemsIndexed(visibleRecents, key = { _, s -> "rec-" + s.station.id }) { _, saved ->
                         StationRow(
                             station = saved.station,
@@ -447,7 +456,7 @@ fun FavoritesScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         val collectionsLabel = if (saved.collections.isEmpty()) {
-                            "Not in any collection"
+                            stringResource(R.string.favorites_not_in_collection)
                         } else {
                             saved.collections.joinToString(" · ")
                         }
@@ -464,8 +473,12 @@ fun FavoritesScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 SheetActionRow(
                     icon = Icons.Outlined.Folder,
-                    label = "Manage collections",
-                    subtitle = if (saved.collections.isEmpty()) "Add to Commute, Late Night…" else saved.collections.joinToString(", "),
+                    label = stringResource(R.string.favorites_manage_collections),
+                    subtitle = if (saved.collections.isEmpty()) {
+                        stringResource(R.string.favorites_manage_collections_hint)
+                    } else {
+                        saved.collections.joinToString(", ")
+                    },
                     onClick = {
                         actionSheetStation = null
                         editingStationGroup = saved
@@ -473,8 +486,15 @@ fun FavoritesScreen(
                 )
                 SheetActionRow(
                     icon = Icons.Filled.DirectionsCar,
-                    label = if (isPinned) "Remove from car presets" else "Pin to Android Auto presets",
-                    subtitle = "${pinned.size} of ${PresetOrdering.MAX_PINS} slots used",
+                    label = stringResource(
+                        if (isPinned) R.string.favorites_remove_car_preset else R.string.favorites_pin_car_preset,
+                    ),
+                    subtitle = pluralStringResource(
+                        R.plurals.favorites_car_preset_slots,
+                        PresetOrdering.MAX_PINS,
+                        pinned.size,
+                        PresetOrdering.MAX_PINS,
+                    ),
                     onClick = {
                         vm.togglePin(saved.station, isPinned)
                         actionSheetStation = null
@@ -482,8 +502,14 @@ fun FavoritesScreen(
                 )
                 SheetActionRow(
                     icon = Icons.Filled.Image,
-                    label = if (saved.station.customLogoUrl != null) "Change custom logo" else "Set custom station logo",
-                    subtitle = "Choose a device image or image URL",
+                    label = stringResource(
+                        if (saved.station.customLogoUrl != null) {
+                            R.string.favorites_change_custom_logo
+                        } else {
+                            R.string.favorites_set_custom_logo
+                        },
+                    ),
+                    subtitle = stringResource(R.string.favorites_custom_logo_subtitle),
                     onClick = {
                         actionSheetStation = null
                         editingStationLogo = saved.station
@@ -491,8 +517,8 @@ fun FavoritesScreen(
                 )
                 SheetActionRow(
                     icon = Icons.Filled.HeartBroken,
-                    label = "Remove from favorites",
-                    subtitle = "Also removes it from collections and car presets",
+                    label = stringResource(R.string.favorites_remove_from_favorites),
+                    subtitle = stringResource(R.string.favorites_remove_from_favorites_subtitle),
                     onClick = {
                         vm.toggleFavorite(saved.station)
                         actionSheetStation = null
@@ -506,7 +532,11 @@ fun FavoritesScreen(
         val group = selectedGroup
         // Start from what is on screen; saving makes it the custom order.
         ReorderFavoritesSheet(
-            title = if (group == null) "Reorder favorites" else "Reorder $group",
+            title = if (group == null) {
+                stringResource(R.string.favorites_reorder)
+            } else {
+                stringResource(R.string.favorites_reorder_group, group)
+            },
             stations = FavoritesQuery.apply(scopedFavorites, "", sort),
             onSave = { ids ->
                 vm.saveFavoriteOrder(ids)
@@ -553,10 +583,10 @@ fun FavoritesScreen(
     confirmingDeleteGroup?.let { groupName ->
         AlertDialog(
             onDismissRequest = { confirmingDeleteGroup = null },
-            title = { Text("Delete \"$groupName\"?") },
+            title = { Text(stringResource(R.string.favorites_delete_collection_title, groupName)) },
             text = {
                 Text(
-                    "Stations in this collection will stay in your Favorites.",
+                    stringResource(R.string.favorites_delete_collection_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -567,10 +597,12 @@ fun FavoritesScreen(
                         vm.deleteGroup(groupName)
                         confirmingDeleteGroup = null
                     },
-                ) { Text("Delete") }
+                ) { Text(stringResource(R.string.action_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingDeleteGroup = null }) { Text("Cancel") }
+                TextButton(onClick = { confirmingDeleteGroup = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             },
         )
     }
@@ -609,12 +641,15 @@ private fun FavoriteGridTile(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(16.dp)
+    val playLabel = stringResource(R.string.action_play)
+    val optionsLabel = stringResource(R.string.action_options)
+    val failedLabel = stringResource(R.string.favorites_failed_last_attempt)
     Column(
         modifier
             .clip(shape)
             .combinedClickable(
-                onClickLabel = "Play",
-                onLongClickLabel = "Options",
+                onClickLabel = playLabel,
+                onLongClickLabel = optionsLabel,
                 onLongClick = onOptions,
                 onClick = onClick,
             )
@@ -661,7 +696,7 @@ private fun FavoriteGridTile(
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics { if (failed) stateDescription = "Failed last attempt" },
+                .semantics { if (failed) stateDescription = failedLabel },
         )
     }
 }
@@ -797,7 +832,7 @@ private fun CarPresetsManagerSheet(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Android Auto Presets", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.favorites_car_presets_title), style = MaterialTheme.typography.titleLarge)
             Text(
                 "${pinned.size} / ${PresetOrdering.MAX_PINS}",
                 style = MaterialTheme.typography.labelLarge,
@@ -807,7 +842,7 @@ private fun CarPresetsManagerSheet(
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            "Ordered presets appear as station-logo tiles on your car dashboard.",
+            stringResource(R.string.favorites_car_presets_subtitle),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -816,7 +851,7 @@ private fun CarPresetsManagerSheet(
             if (pinned.isEmpty()) {
                 item {
                     Text(
-                        "No presets pinned yet. Tap the car icon next to any favorite below.",
+                        stringResource(R.string.favorites_car_presets_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -840,10 +875,18 @@ private fun CarPresetsManagerSheet(
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(onClick = { onMove(index, index - 1) }, enabled = index > 0, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Filled.ArrowUpward, "Move ${saved.station.name} up", modifier = Modifier.size(18.dp))
+                            Icon(
+                                Icons.Filled.ArrowUpward,
+                                stringResource(R.string.favorites_move_station_up, saved.station.name),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                         IconButton(onClick = { onMove(index, index + 1) }, enabled = index < pinned.lastIndex, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Filled.ArrowDownward, "Move ${saved.station.name} down", modifier = Modifier.size(18.dp))
+                            Icon(
+                                Icons.Filled.ArrowDownward,
+                                stringResource(R.string.favorites_move_station_down, saved.station.name),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                         PinButton(pinned = true, name = saved.station.name, onToggle = { onTogglePin(saved.station, true) })
                     }
@@ -855,7 +898,7 @@ private fun CarPresetsManagerSheet(
                 item {
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        "Add from Favorites",
+                        stringResource(R.string.favorites_car_presets_add),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -891,13 +934,13 @@ private fun NewGroupDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New collection") },
+        title = { Text(stringResource(R.string.favorites_new_collection)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Collection name") },
+                    label = { Text(stringResource(R.string.favorites_collection_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -910,11 +953,11 @@ private fun NewGroupDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Create")
+                Text(stringResource(R.string.action_create))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
